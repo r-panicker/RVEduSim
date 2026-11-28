@@ -5,6 +5,8 @@ import { getCVarAtSourceLine } from '../c/compile';
 import { pipeline } from '../machine/pipeline';
 import { ui } from '../machine/state';
 import { dpBlocker, dpModel, dpNext, dpPrev, vizShown } from './datapath';
+import { saveSettings } from './settings-store';
+import { redrawToolbar, toolbar } from './toolbar-state';
 import { breakpointGutter, buildEditorExtensions, cLanguage, editor, execLineField, log, pipeStagesField, riscvAutocomplete, riscvEditorTheme, riscvHighlightStyle, riscvHoverTooltip, riscvLanguage, signatureHelpField } from './editor';
 import { editorState } from './editor-state';
 import { BAKED_ASM_EXAMPLE } from './examples-language';
@@ -200,6 +202,7 @@ export const PB_KEYS: Record<string, number> = { j: 2, k: 1, l: 0 };   // BTNL, 
 export function initCodeMirrorEditor() {
   if (editorState.cm) return;
   buildEditorExtensions(); // ensure CM6-derived extensions exist before use
+  if (!editorState.hintsCompartment) editorState.hintsCompartment = new CM6.Compartment();
   if (!editorState.languageCompartment) {
     editorState.languageCompartment = new CM6.Compartment();
     window.languageCompartment = editorState.languageCompartment;
@@ -228,8 +231,7 @@ export function initCodeMirrorEditor() {
       execLineField,
       pipeStagesField,
       CM6.gutter({ class: 'cm-pipe-gutter', markers: (v: EditorView) => v.state.field(pipeStagesField) }),
-      signatureHelpField,
-      riscvHoverTooltip,
+      editorState.hintsCompartment.of(editorState.hints ? [signatureHelpField, riscvHoverTooltip] : []),
       CM6.EditorView.domEventHandlers({
         click(event: MouseEvent, view: EditorView) {
           if (editorState.language !== 'c') return false;
@@ -460,4 +462,16 @@ export function onFindReplaceLoad() {
     pbSetState(2, false);
     heldAxisKeys.clear();
   });
+}
+
+// The editor's help on hovering a word and while typing operands, on or
+// off. A setting, so it is saved with the others.
+export function setEditorHints(on: boolean) {
+  editorState.hints = on;
+  toolbar.hints = on;
+  redrawToolbar();
+  if (editorState.cm && editorState.hintsCompartment) {
+    editorState.cm.dispatch({ effects: editorState.hintsCompartment.reconfigure(on ? [signatureHelpField, riscvHoverTooltip] : []) });
+  }
+  saveSettings();
 }

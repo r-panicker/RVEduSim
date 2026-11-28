@@ -18,8 +18,11 @@ Responsive Design & Mobile Optimization
     max-width: 100vw;
   }
 
+  /* The column fills the window at least, and the open panel takes
+     whatever height the rest leaves (its body below). */
   .main {
     flex-direction: column;
+    flex: 1 0 auto;
     overflow: visible;
     height: auto;
     width: 100%;
@@ -47,7 +50,7 @@ Responsive Design & Mobile Optimization
     height: auto;
     border-left: none;
     border-top: 2px solid #313244;
-    flex-shrink: 0;
+    flex: 1 0 auto;
   }
 
 
@@ -119,6 +122,7 @@ Responsive Design & Mobile Optimization
 
   .panel-stack {
     overflow: visible;
+    flex: 1 0 auto;
   }
 
   .panel-hsplitter {
@@ -142,7 +146,7 @@ Responsive Design & Mobile Optimization
 
   .tab-content.panel-mobile-active {
     display: flex;
-    flex: 0 0 auto;
+    flex: 1 0 auto;
     height: auto;
     max-height: none;
     overflow: visible;
@@ -189,15 +193,16 @@ Responsive Design & Mobile Optimization
     cursor: pointer;
   }
 
-  /* A bounded, independently-scrollable body — instead of growing to
-     full content height and pushing the page itself down; a long
-     table/board scrolls in place. Taller than the editor above
-     it: a panel is what you read on a phone, and the editor still holds
-     ten lines. */
+  /* A bounded, independently-scrollable body, instead of growing to full
+     content height and pushing the page itself down: a long table scrolls
+     in place. At least 278px, taller than the editor above it (a panel is
+     what you read on a phone, and the editor still holds ten lines), and
+     as tall as the window leaves room for, so a tall screen has no empty
+     space below it. */
   .panel-body {
     overflow: auto;
-    max-height: 278px;
-    flex: 0 0 auto;
+    height: 278px;
+    flex: 1 0 278px;
   }
 
   .panel-vsplitter {

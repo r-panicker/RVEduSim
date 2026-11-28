@@ -14,7 +14,7 @@
   import { openSettingsModal, openCreditsModal, saveFile, handleDownloadPick } from './execution';
   import { loadFile } from './file-io';
   import { editorHistory } from './editor';
-  import { openFindReplace } from './find-replace';
+  import { openFindReplace, setEditorHints } from './find-replace';
   import { assembleOnly, resetAll, stepBack, stepOnce, toggleRunPause } from './run-control';
   import { toggleVisualisation } from './datapath';
   import Icon from './Icon.svelte';
@@ -66,9 +66,11 @@
           class="chip-short">{t.hdlChip.short}</span></button>
         <label class="example" title="Select an example program"><span class="example-word">Example</span>
           <select id="exampleSelect" value={t.exampleKey} onchange={e => {
+            // The menu names the program in the editor: a new choice shows
+            // once it has loaded, and not at all if it could not be.
             const v = e.currentTarget.value;
-            if (v !== EXAMPLE_SOURCES_VALUE) { loadExample(v); return; }
             e.currentTarget.value = t.exampleKey;
+            if (v !== EXAMPLE_SOURCES_VALUE) { loadExample(v); return; }
             openSettingsModal('examples');
           }}>
             {#key t.lang}
@@ -88,6 +90,9 @@
         <button type="button" class="btn icon-only" id="btnUndo" onclick={() => editorHistory.undo()} disabled={!t.undo.on} class:inactive={!t.undo.on} title={t.undo.title}><Icon name="undo" /></button>
         <button type="button" class="btn icon-only" id="btnRedo" onclick={() => editorHistory.redo()} disabled={!t.redo.on} class:inactive={!t.redo.on} title={t.redo.title}><Icon name="redo" /></button>
         <button type="button" class="btn icon-only" id="btnFind" onclick={() => openFindReplace(false)} title="Find &amp; Replace in code editor (Ctrl+F / Ctrl+H)"><Icon name="find" /></button>
+        <button type="button" class="btn icon-only hints" id="btnHints" class:on={t.hints} aria-pressed={t.hints} onclick={() => setEditorHints(!t.hints)}
+          title={t.hints ? 'Editor help on: hovering a word explains it, and an instruction\'s operands are shown while typing. Click to turn off'
+            : 'Editor help off. Click to show what a word means on hovering it, and an instruction\'s operands while typing'}><Icon name="hints" /></button>
       </div>
       <button type="button" class="btn settings" id="btnSettings" onclick={() => openSettingsModal()} title="Configure Compiler, Linker segments, and Simulator settings"><Icon name="settings" /><span class="word">Settings</span></button>
     </div>
@@ -206,6 +211,10 @@
     min-width: 0;
   }
   .gap { width: 4px; }
+  /* The mode, example and tools stay on one line: the example menu gives
+     up width first, and the labels go (below) before it runs out. */
+  .toolbar-row-source { flex-wrap: nowrap; }
+  .toolbar-row-source .example { flex: 1 1 auto; }
 
   /* Buttons */
   .btn {
@@ -239,7 +248,9 @@
   }
   .btn.next:hover { background: #d9bdf9; }
   .btn.next.pausing { background: #fab387; border-color: #fab387; }
-  .btn.viz-on { background: #3b3352; border-color: var(--tb-accent); color: var(--tb-accent); }
+  .btn.viz-on, .btn.hints.on { background: #3b3352; border-color: var(--tb-accent); color: var(--tb-accent); }
+  /* A touch screen has no hovering, and its typing help is the keyboard's. */
+  @media (hover: none) { .hints { display: none; } }
 
   /* Run, Step, Back and Reset as one control. */
   .transport { display: flex; }
@@ -311,7 +322,7 @@
     font-weight: 550;
   }
   select:hover { background-color: var(--tb-btn-hover); border-color: #45475a; }
-  #exampleSelect { width: 200px; max-width: 100%; }
+  #exampleSelect { width: 100%; min-width: 120px; max-width: 240px; }
   .download { position: relative; display: inline-flex; align-items: center; color: var(--tb-text); }
   .download :global(.icon) { position: absolute; left: 9px; pointer-events: none; }
   .download select { padding-left: 30px; }
@@ -354,7 +365,6 @@
     .tools .btn, .settings, .views .btn { width: var(--tb-h); padding: 0; }
     .download select { width: var(--tb-h); padding: 0; color: transparent; background-image: none; }
     .download :global(.icon) { left: 7px; }
-    #exampleSelect { width: 170px; }
   }
 
   @container tb (max-width: 640px) {

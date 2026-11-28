@@ -147,8 +147,13 @@ export function parseVcd(text: string): ParsedVcd {
   };
 
   // Value changes: one per line, which is what every VCD writer emits.
+  // Values before the first timestamp are the dump's starting values and
+  // belong to that timestamp: a dump that starts late (+VCDFROM) writes
+  // them first, and at time 0 they would put its start at cycle 0.
   const body = endDefs >= 0 ? text.slice(text.indexOf('$end', endDefs) + 4) : '';
   const lines = body.split('\n');
+  let before: [string, string][] | null = [];
+  const value = (id: string, v: string) => { if (before) before.push([id, v]); else record(id, v); };
   for (let li = 0; li < lines.length; li++) {
     const line = lines[li].trim();
     if (!line) continue;
@@ -156,18 +161,22 @@ export function parseVcd(text: string): ParsedVcd {
     const c0 = line[0];
     if (c0 === '#') {
       const nt = parseInt(line.slice(1), 10);
-      if (Number.isFinite(nt)) { t = nt; if (t > endTime) endTime = t; }
+      if (Number.isFinite(nt)) {
+        t = nt; if (t > endTime) endTime = t;
+        if (before) { const b = before; before = null; for (const [id, v] of b) record(id, v); }
+      }
       continue;
     }
     if (c0 === '$') continue;   // $dumpvars / $end / $dumpoff wrappers
     if (c0 === 'b' || c0 === 'B' || c0 === 'r' || c0 === 'R') {
       const sp = line.indexOf(' ');
-      if (sp > 0) record(line.slice(sp + 1).trim(), line.slice(0, sp));
+      if (sp > 0) value(line.slice(sp + 1).trim(), line.slice(0, sp));
       continue;
     }
     // Scalar: one value character immediately followed by the id.
-    record(line.slice(1).trim(), c0);
+    value(line.slice(1).trim(), c0);
   }
+  if (before) for (const [id, v] of before) record(id, v);
 
   return { timescale, vars, byPath, changes, root, endTime };
 }
@@ -898,6 +907,28 @@ export function drawWaveforms() {
     }
     drawSeg(prevX, Math.min(w, deadX), prevVal);
   });
+
+  // Before the waveform's start (a long run keeps only its last stretch),
+  // say so, as past the last instruction below, rather than leave the rows
+  // empty.
+  const firstX = xOf(waveFirstCycle(p));
+  if (firstX > 0) {
+    const x1 = Math.min(w, firstX);
+    ctx.fillStyle = 'rgba(17, 17, 27, 0.72)';
+    ctx.fillRect(0, WAVE_AXIS_H, x1, h - WAVE_AXIS_H);
+    if (x1 < w) {
+      ctx.strokeStyle = '#585b70';
+      ctx.beginPath();
+      ctx.moveTo(x1 - 0.5, WAVE_AXIS_H);
+      ctx.lineTo(x1 - 0.5, h);
+      ctx.stroke();
+    }
+    const say = 'not recorded before cycle ' + waveFirstCycle(p);
+    if (ctx.measureText(say).width + 16 < x1) {
+      ctx.fillStyle = '#6c7086';
+      ctx.fillText(say, 8, WAVE_AXIS_H + 12);
+    }
+  }
 
   // Past the last instruction, mask off what is only the halted PC
   // spinning, and say so once rather than leaving a blank stretch that

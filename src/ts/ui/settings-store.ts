@@ -17,6 +17,8 @@ import { uartCharCycles } from '../machine/clock';
 import { setUartSendMode } from '../machine/uart';
 import { DEFAULT_WEB_SOURCES, exampleSources } from './example-sources';
 import { redraw } from './views.svelte';
+import { editorState } from './editor-state';
+import { toolbar } from './toolbar-state';
 
 export const SETTINGS_KEY = 'rvsim.settings.v1';
 const STORAGE_PREFIX = 'rvsim.';
@@ -36,6 +38,7 @@ export function settingsSnapshot() {
     },
     clock: { divBits: clock.divBits, pace: clock.pace },
     examples: { web: exampleSources.webUrls.slice() },
+    editor: { hints: editorState.hints },
     uart: { sendMode: uart.sendMode, charInstr: uart.charInstr, typedInstr: uart.typedInstr },
     hdl: {
       trace: hdlConfig.traceEnabled, vcd: hdlConfig.dumpVcd, waveTop: hdlConfig.waveTop, liveWave: hdlConfig.liveWave,
@@ -113,6 +116,7 @@ export function restoreSettings() {
     // The UART's character time follows the clock, unless it was set by hand.
     uart.charInstr = uartCharCycles();
   }
+  if (isObj(s.editor) && typeof s.editor.hints === 'boolean') { editorState.hints = s.editor.hints; toolbar.hints = s.editor.hints; }
   if (isObj(s.examples)) {
     const e = s.examples;
     if (Array.isArray(e.web) && e.web.every(u => typeof u === 'string')) exampleSources.webUrls = (e.web as string[]).map(u => u.trim());

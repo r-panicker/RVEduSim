@@ -217,6 +217,20 @@ setTimeout(async () => {
     check('a sane default divisor is used', win.waveTicksPerCycle(noClk) === 10);
     check('the signal is still parsed', noClk.vars.length === 1);
 
+    // A dump that starts late (+VCDFROM, as Verilator writes it): its
+    // starting values come before its first timestamp, and belong to it.
+    const late = win.parseVcd([
+      '$timescale 1ps $end', '$scope module cg3207_hdl_tb $end',
+      '$var wire 1 ! CLK $end', '$var wire 8 " LED [7:0] $end', '$upscope $end', '$enddefinitions $end',
+      '$dumpvars', '0!', 'b00000000 "', '$end',
+      '#500005000', '1!', '#500010000', '0!', '#500015000', '1!', 'b00000101 "', '#500020000', '0!'
+    ].join('\n'));
+    const ledAt = late.changes.get('"').times;
+    check('starting values written before the first timestamp belong to it (' + ledAt[0] + ')',
+      ledAt[0] === 500005000 && late.changes.get('!').times[0] === 500005000);
+    check('so the waveform starts where the dump did (cycle ' + win.waveFirstCycle(late) + '), not at 0',
+      win.waveFirstCycle(late) === 50000);
+
     // ---------------------------------------------------------------
     console.log('\n[3] Dock availability follows the engine mode');
     // There is no toolbar button: in HDL mode the strip is always on

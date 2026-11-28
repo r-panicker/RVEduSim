@@ -28,7 +28,9 @@
 }
 
 .right-panel {
-  width: 640px;
+  /* Until the splitter is dragged; the editor keeps LEFT_MIN (360px) and
+     the splitter's 6px, as a dragged width is clamped to (editor.ts). */
+  width: min(640px, calc(100vw - 366px));
   display: flex;
   flex-direction: column;
   border-left: 1px solid #313244;

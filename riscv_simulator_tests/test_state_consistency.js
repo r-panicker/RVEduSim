@@ -97,6 +97,8 @@ function consistencyErrors() {
   eq('Settings HDL group hidden', $('simGroupHdl').hidden, !hdl);
   eq('toolbar Datapath/Waveform', /Waveform/.test($('btnViz').textContent), hdl);
   if (hdl) eq('datapath strip hidden in HDL mode', shown($('dpDock')) && !body.contains('dp-in-panel'), false);
+  if (shown($('btnHints'))) eq('editor help button', $('btnHints').getAttribute('aria-pressed'), String(editorState.hints));
+  eq('editor help on hovering', !!editorState.hintsCompartment && editorState.hintsCompartment.get(editorState.cm.state).length > 0, editorState.hints);
   eq('toolbar ASM', $('langBtnAsm').classList.contains('active'), editorState.language === 'asm');
   eq('toolbar C', $('langBtnC').classList.contains('active'), editorState.language === 'c');
 
@@ -115,7 +117,8 @@ function consistencyErrors() {
   if (hdl && settled && box && shown(box) && document.activeElement !== box && box.value !== '' && hdlRec.trace) {
     eq('waveform Cycle box', box.value, String(hdlCurrentCycle()));
   }
-  eq('Run button while running', /Pause/.test($('runPauseBtn').textContent), !!run.running);
+  eq('Run button while running', /Pause/.test($('runPauseBtn').textContent),
+    hdl ? !!(hdlActivity.play || hdlActivity.live || hdlActivity.chunked) : !!run.running);
 
   // The clock and the rest of Settings.
   eq('clock CLK_DIV_BITS', document.querySelector('[data-clk="div"]').value, String(clock.divBits));
@@ -334,6 +337,7 @@ async function playRun(browser, url, spec) {
       }
       return { error: 'an HDL run did not finish in 90 s' };
     },
+    'editor help': async () => (await clickIf('#btnHints')) ? '' : 'skipped',
     'Assemble': async () => (await clickIf('#btnAssemble')) ? '' : 'skipped',
     'Step': async () => { let n = 1 + Math.floor(rand() * 4), k = 0; while (n-- && await clickIf('#btnStep')) k++; return String(k); },
     'Back': async () => { let n = 1 + Math.floor(rand() * 3), k = 0; while (n-- && await clickIf('#btnBack')) k++; return String(k); },

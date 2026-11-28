@@ -23,6 +23,7 @@ export const toolbar = {
   // The example loaded, or 'user_file' for a file opened from disk, which
   // is then shown as the selected entry of the menu.
   exampleKey: 'dip_led',
+  hints: true,                      // the editor's help on hovering and typing
   userFile: null as string | null,
   assemble: { on: true, title: 'Assemble / Compile and load program into memory (Ctrl+Enter)', label: 'Assemble' },
   undo: { on: true, title: 'Undo last edit (Ctrl+Z)' } as ToolButton,

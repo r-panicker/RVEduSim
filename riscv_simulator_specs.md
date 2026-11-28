@@ -231,7 +231,7 @@ Components:
   | Comments (Gray) | `#6c7086` |
   | Errors / breakpoints (Red) | `#f38ba8` |
 
-- **Layout**: editor and panel column separated by a draggable `.splitter`. The editor side keeps at least 360 px (`LEFT_MIN`), re-clamped on window resize. Below 800 px wide the page switches to a mobile layout.
+- **Layout**: editor and panel column separated by a draggable `.splitter`. The editor side keeps at least 360 px (`LEFT_MIN`): the panel column is 640 px or the window less 366 px, whichever is narrower, until the splitter is dragged, and a dragged width is re-clamped on window resize. Below 800 px wide the page switches to a mobile layout.
 - **Typography**: system UI font stack (`-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`).
 - **Icon**: an inline SVG chip icon with an `RV` label, used in the header and as the favicon.
 - **Toolbar controls**: 30 px high, 34 px where the editor's column is phone-narrow.
@@ -297,6 +297,7 @@ The namespace exposes:
 - **Autocomplete** (`riscvAutocomplete`): at the start of a statement, instructions (RV32I/M/A/F/D), pseudo-instructions and directives with their syntax and descriptions; after a mnemonic, registers (`x0`–`x31`), labels and equates, with the current operand named (`PARAM 1: rd`, `PARAM 2: rs1`, `PARAM 3: imm`). In C mode: types (`int`, `uint32_t`, `size_t`, `void`), keywords (`return`, `if`, `while`, `for`, `struct`, `volatile`), preprocessor directives (`#include`, `#define`) and the MMIO macros.
 - **Signature help** (`signatureHelpField`): in an instruction's operands (e.g. `addi |`, `sw x1, 4(|)`), a tooltip above the cursor shows the signature with the active operand highlighted.
 - **Hover** (`riscvHoverTooltip`): hovering a mnemonic, register, directive or declared label shows its syntax, description and encoding or line information.
+- Signature help and hover are one setting (`editorState.hints`, saved as `editor.hints`), switched by the toolbar's speech-bubble button beside Find (`#btnHints`, `setEditorHints()` in `ui/find-replace.ts`), which reconfigures their CodeMirror compartment (`hintsCompartment`). On by default. The button is hidden where nothing can hover (`@media (hover: none)`).
 - **Tab**: with no selection, `Tab` inserts a literal `\t`. With a selection, `Tab` indents it (`indentMore`) and `Shift+Tab` unindents it (`indentLess`).
 - **Find and replace** (`Ctrl+F` / `Ctrl+H`, `#findReplacePanel`): match counter (`#findCount`), next/previous (`Enter` / `Shift+Enter`), match case (`Alt+C`), replace and replace all, both undoable. `Esc` closes it.
 - **Editor facade**: `window.editor` exposes `.value`, `.selectionStart`, `.selectionEnd`, `.scrollTop`, `.scrollLeft`, `.focus()`, `.setSelectionRange()`, `.addEventListener()` and `.removeEventListener()` over the CodeMirror view; `window.editorHistory` provides `undo()` and `redo()`.
@@ -370,6 +371,8 @@ Peripherals panel does not use this layout.
 the grid, the splitters and the ⧉/✕ header controls are disabled. The selected tab
 (`mobileTab`) is not persisted and does not change the desktop layout. If every panel is
 hidden in the saved desktop layout, the tab view still shows one panel (Registers by default).
+The open panel's body scrolls in place: at least 278 px tall, and as tall as the window leaves
+room for below the editor, so a tall screen has no empty space under it.
 
 ### 2.6 Toolbar and button states
 
@@ -383,9 +386,10 @@ hidden in the saved desktop layout, the tab view still shows one panel (Register
 
 `ui/Toolbar.svelte`, with its own scoped styles and icons (`ui/Icon.svelte`: 16 px strokes in
 the text colour). Two rows, laid out by the width of the editor's column (a container query),
-not the window's, so the main splitter reflows it too. A group never splits across lines.
+not the window's, so the main splitter reflows it too. A group never splits across lines, and
+the program row never wraps: the Example menu gives up width (240 px down to 120 px) first.
 
-- **Row 1, the program**: language toggle, engine toggle, the HDL source chip (`#hdlFilesChip`, HDL mode only), Example selector, Open (`.asm .s .c .h .txt .v .sv .vh .svh`), Save, Undo, Redo, Find, and Settings at the end.
+- **Row 1, the program**: language toggle, engine toggle, the HDL source chip (`#hdlFilesChip`, HDL mode only), Example selector, Open (`.asm .s .c .h .txt .v .sv .vh .svh`), Save, Undo, Redo, Find, editor help, and Settings at the end. The Example selector shows the program loaded: a choice shows once its file has been read, and not if it could not be.
 - **Row 2, running it**: Assemble (`Ctrl+Enter`); Run / Pause / Resume (`F5`), Step (`F8`), Back (`Shift+F8`) and Reset as one joined control; the Datapath / Waveform toggle; the Download menu (`AA_IROM.mem`, `AA_DMEM.mem`, testbench `.v`, waveform `.vcd`); then the status message (`#statusBar`, levels `info`, `success`, `warn`, `error`, cut short with the whole text in its tooltip) and the metrics (`#statsBar`): simulated time, `Cycles: N <tag>`, `Instr: N`, `CPI` (multi-cycle and pipelined models), `Mispredicts` (pipelined with branch prediction), `PC`.
 - **The next action** is filled in the accent colour: Assemble while the source has not been assembled as it stands, Run once it has; Pause is filled peach while a run goes.
 - **Narrower** (column ≤ 1040 px): the status takes a line of its own. ≤ 820 px: Open, Save, Settings, Datapath and Download keep only their icons and tooltips. ≤ 640 px: the subtitle goes.
@@ -817,7 +821,10 @@ Nothing above `hdlTool()` depends on which engine ran.
   Icarus in the desktop app is about 1.7 times faster (§5.18); the time is spent in Icarus
   itself. For millions of cycles use JS mode or Verilator (§5.19).
 - **The waveform covers about the last 50,000 cycles** of a longer run (`HDL_VCD_WINDOW`). With
-  Icarus it can hold up to 62,500, since the oldest changes are dropped in steps. A full dump of every signal
+  Icarus it can hold up to 62,500, since the oldest changes are dropped in steps. Before its
+  start the strip is shaded and says *not recorded before cycle N*, and the header notes where it
+  starts while the simulator is earlier. A dump that starts late (Verilator's `+VCDFROM`) writes
+  its starting values before its first timestamp; `parseVcd()` gives them that timestamp. A full dump of every signal
   is about 1.2 KB per cycle.
 - **The first run downloads about 2.7 MB** of WASM, which the browser then caches.
 - The page needs a context that allows cross-origin `import()`: serve it over `http://` rather
@@ -907,8 +914,10 @@ these differences:
   depend on.
 - **Linux.** WebKitGTK's DMA-BUF renderer is turned off (`WEBKIT_DISABLE_DMABUF_RENDERER=1`)
   unless the variable is set, since it leaves the window blank with some graphics drivers. The
-  list a dropdown opens is a GTK window drawn by the GTK theme, so `style_dropdown_lists()` adds
-  GTK CSS, scoped to `webkitwebview window`, that paints it in the page's palette.
+  list a dropdown opens, and the editor's right-click menu, are GTK windows drawn by the GTK
+  theme, so `style_native_popups()` adds GTK CSS that paints them in the page's palette: the
+  dropdown's scoped to `webkitwebview window`, the menu's to `menu` and its popup window, which
+  also darkens menus in the folder dialog.
 - **Verilator** can be chosen instead of Icarus ([§5.19](#519-verilator-desktop-app)).
 
 Building, packaging, signing and testing are described in [`desktop/README.md`](desktop/README.md).
@@ -1453,7 +1462,7 @@ Shared infrastructure, not suites: `godbolt_cache.js` with `godbolt_cache*.json`
 | `test_hdl_native.js` | Rust, and a native Icarus build (`desktop/scripts/build-iverilog.sh` into `desktop/iverilog/<os>-<arch>`, or `HDL_NATIVE_DIR`); `RVSIM_CORE_DIR` optional | Two pages, one bridged to native Icarus through `rvnative-bridge` (built by cargo, or `RVSIM_BRIDGE`) and one to `vendor/verisim/` run in Node, load the same sources as a folder, run 40,000 cycles of DIP to LED and replay a switch change from a checkpoint; recordings and waveforms must be identical. Also folder selection (testbenches, a Vivado `.runs` copy, a duplicate module), re-reading on focus, a compile error, and Reset killing `vvp`. On the native page, chunked runs: a switch moved mid-run, Pause and Run, a breakpoint, *Real time*, no trace, the waveform, the mid-run display against the same point shown from scratch, and a 90,000-cycle run's waveform window against a run from reset. |
 | `test_verilator.js` | Rust, native Icarus and Verilator builds (`desktop/scripts/build-verilator.sh`), run through `rvnative-bridge`, a C++20 compiler (or `RVSIM_FORCE_ZIG=1` with network access, which fetches Zig); `RVSIM_CORE_DIR` optional | The Simulator setting (disabled with a tooltip in a browser); a build reported on the status line and cached by content; a 40,000-cycle run recording what Icarus records; an input change, Resume, the Wrapper-only waveform, a compile error, Reset during a build; live runs (a switch moved mid-run checked against a replay, Pause under real-time pacing, Resume, a breakpoint, typed UART input, the per-simulator cycle defaults, a 5,000,000-cycle run trimmed to its last 2,000,000, a live dump stopping at 20 MB); 200,000 cycles timed on both simulators with the waveform on and off; and, in a separate process, checkpoints (Resume, an input change and both waveforms from one, each equal to a run from reset; a corrupted checkpoint and an `initial` block with `<=` falling back to reset). |
 | `test_hdl_folder_browser.js` | Chrome (`CHROME_CHANNEL` selects another); `RVSIM_CORE_DIR` | The folder picker in headless Chrome, using an origin-private folder in place of a picked one: what loads, re-reading on focus, the handle surviving a reload, *Clear files* forgetting it, and the `webkitdirectory` fallback. |
-| `test_state_consistency.js` | Chrome (`CHROME_CHANNEL` selects another); `RVSIM_CORE_DIR` for the HDL actions; network access to Godbolt for C, through `HTTPS_PROXY` when set | Seeded random sequences of what a user does (microarchitecture from Settings and the strip, predictor and hazard switches, cycles table, clock, Reset Tab, engine, language, examples, Assemble, Step, Back, Run and Pause, HDL runs with the processor loaded, the Datapath/Waveform button, the strip's views, ◀ ▶ and maximise, panel chips, reloads, and on one run crossing the phone breakpoint), on a desktop and a phone viewport; after every action each view is compared with the state it shows (the microarchitecture everywhere it appears, the diagram shown, the encoding column, the editor's stage letters, engine and language buttons, metrics, registers, the waveform's Cycle box, every Settings control, the `<body>` modes and the panel chips), and a reload must bring the settings back unchanged. A failure prints the last actions; `node test_state_consistency.js [steps] [seed]` replays one. |
+| `test_state_consistency.js` | Chrome (`CHROME_CHANNEL` selects another); `RVSIM_CORE_DIR` for the HDL actions; network access to Godbolt for C, through `HTTPS_PROXY` when set | Seeded random sequences of what a user does (microarchitecture from Settings and the strip, predictor and hazard switches, cycles table, clock, Reset Tab, engine, language, examples, the editor-help switch, Assemble, Step, Back, Run and Pause, HDL runs with the processor loaded, the Datapath/Waveform button, the strip's views, ◀ ▶ and maximise, panel chips, reloads, and on one run crossing the phone breakpoint), on a desktop and a phone viewport; after every action each view is compared with the state it shows (the microarchitecture everywhere it appears, the diagram shown, the encoding column, the editor's stage letters, engine and language buttons, the editor-help switch and its compartment, the Example menu, metrics, registers, the waveform's Cycle box, every Settings control, the `<body>` modes and the panel chips), and a reload must bring the settings back unchanged. A failure prints the last actions; `node test_state_consistency.js [steps] [seed]` replays one. |
 | `test_desktop_app.js` | The Tauri app (`npm run desktop:build`, or `RVSIM_APP_EXE`), `tauri-driver` and the platform's WebDriver (`WebKitWebDriver` on Linux), a display; `RVSIM_CORE_DIR` optional | Launches the app through WebDriver: loading from the app, no Node in the page, the folder button with the dialog's answer given by `RVSIM_TEST_FOLDER`, Run lighting the LEDs, an Icarus run taking a switch while it runs and pausing part-way, Verilator selected in Settings, built and run live with a switch flipped mid-run, nothing fetched for the engines, the folder remembered across a restart, and links to the web reaching the system browser (on Linux, a stand-in `xdg-open` records them) while the window stays on the page. |
 
 `oneoff_oled_modes.js` is not a suite. It runs the same programs on the JS model and on the RTL's Wrapper through Icarus and compares the two 96×64 frame buffers pixel by pixel, covering 16- and 24-bit colour, `vary_col`/`vary_row`, both auto-advance directions with wrap and repositioning, and the byte-lane rules of each colour format.

@@ -271,19 +271,29 @@ fn open_external(handle: tauri::AppHandle, url: String) {
     }
 }
 
-/// On Linux the list a dropdown opens is a GTK window, drawn by the GTK
-/// theme in its own colours; the page's palette is applied to it instead.
-/// It sits under the webview in GTK's style tree, so nothing else (the
-/// folder dialog) is touched.
+/// On Linux the list a dropdown opens, and the editor's right-click menu,
+/// are GTK windows drawn by the GTK theme in its own colours; the page's
+/// palette is applied to them instead. The dropdown list sits under the
+/// webview in GTK's style tree, so its rules touch nothing else; a menu is
+/// styled by its own popup window, so menus elsewhere (in the folder
+/// dialog) are dark too.
 #[cfg(target_os = "linux")]
-fn style_dropdown_lists() {
+fn style_native_popups() {
     const CSS: &str = "
         webkitwebview window, webkitwebview window scrolledwindow, webkitwebview window treeview.view {
           background-color: #1e1e2e; color: #cdd6f4; }
         webkitwebview window scrolledwindow { border: 1px solid #45475a; }
         webkitwebview window treeview.view:hover { background-color: #313244; }
         webkitwebview window treeview.view:selected { background-color: #45475a; color: #cdd6f4; }
-        webkitwebview window treeview.view:disabled { color: #6c7086; }";
+        webkitwebview window treeview.view:disabled { color: #6c7086; }
+        window.popup, window.popup decoration, menu { background-color: #1e1e2e; color: #cdd6f4; }
+        menu { border: 1px solid #45475a; padding: 4px 0; }
+        menu menuitem { color: #cdd6f4; padding: 4px 14px; }
+        menu menuitem label { color: inherit; }
+        menu menuitem:hover { background-color: #313244; }
+        menu menuitem:disabled, menu menuitem:disabled label { color: #6c7086; }
+        menu separator { background-color: #45475a; min-height: 1px; margin: 4px 0; }
+        menu menuitem arrow { color: #a6adc8; }";
     use gtk::prelude::CssProviderExt;
     let provider = gtk::CssProvider::new();
     if provider.load_from_data(CSS.as_bytes()).is_err() { return; }
@@ -355,7 +365,7 @@ fn main() {
                 })
                 .build()?;
             #[cfg(target_os = "linux")]
-            style_dropdown_lists();
+            style_native_popups();
             Ok(())
         })
         .build(tauri::generate_context!())

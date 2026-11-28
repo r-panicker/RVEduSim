@@ -12,6 +12,10 @@ export const editorState = {
   exampleLoadToken: 0,
   cm: null as EditorView | null,        // the CodeMirror EditorView
   languageCompartment: null as Compartment | null, // swaps the language mode without rebuilding the editor
+  // The help shown on hovering a word (an instruction's format, a register,
+  // a label) and while typing an instruction's operands; a setting.
+  hints: true,
+  hintsCompartment: null as Compartment | null,
   find: {
     matches: [] as { start: number; end: number }[],
     activeIndex: -1,
