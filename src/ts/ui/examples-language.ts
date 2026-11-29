@@ -5,6 +5,7 @@ import { hdlDiscardTrace } from '../hdl/run';
 import { initializeState } from '../machine/reset';
 import { program, run, stepHistory, ui } from '../machine/state';
 import { compilerConfig } from '../c/state';
+import { cancelCCompilation } from '../c/compile';
 import { redraw } from './views.svelte';
 import { setPageMode } from './page-layout';
 import { updateDisassembly, updateMachineCode } from './disassembly';
@@ -152,6 +153,7 @@ export function setLanguageMode(mode: 'asm' | 'c') {
 // the user rebuild rather than leave a program running that no longer
 // corresponds to the settings on screen.
 export function invalidateCompiledProgram(what: string) {
+  cancelCCompilation();
   if (typeof run.running !== 'undefined' && run.running) {
     run.running = false;
     if (run.timerId) { clearTimeout(run.timerId); run.timerId = null; }

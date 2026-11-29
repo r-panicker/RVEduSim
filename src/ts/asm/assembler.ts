@@ -873,8 +873,7 @@ const INSTRUCTION_SHAPES: Record<string, string> = {
 };
 
 // The rm field. dyn reads frm, which is never written here and so stays
-// rne; that is also the only mode the arithmetic uses (the conversions to
-// integer honour all of them).
+// rne. Arithmetic and conversions honour all five static rounding modes.
 const FP_ROUNDING_MODES: Record<string, number> = { rne: 0, rtz: 1, rdn: 2, rup: 3, rmm: 4, dyn: 7 };
 
 // Which instructions carry rm, and what GNU as encodes when the source

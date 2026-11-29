@@ -2,7 +2,7 @@
 // and autocomplete, the editor proxy and history, the console log and
 // status bar, and the editor/dock splitter.
 
-import { getCVarAtSourceLine } from '../c/compile';
+import { cancelCCompilation, getCVarAtSourceLine } from '../c/compile';
 import { readMem, readMemSigned } from '../machine/memory';
 import { initializeState } from '../machine/reset';
 import { cpu, program, run, stepHistory } from '../machine/state';
@@ -1000,6 +1000,7 @@ export function setStatus(msg: string | null, type = '') {
 }
 
 export function resetExecutionForSourceChange() {
+  cancelCCompilation();
   if (editorState.lastAssembledCode !== null && editor.value === editorState.lastAssembledCode) {
     return;
   }

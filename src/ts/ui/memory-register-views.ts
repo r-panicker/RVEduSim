@@ -90,7 +90,7 @@ export function updateMemoryView() {
     const names: string[] = [];
     const offsets: number[] = [];
     for (let c = 0; c < 4; c++) {
-      const offset = isStackView ? ((wordStart - c) >>> 0) : ((wordStart + c) >>> 0);
+      const offset = (wordStart + c) >>> 0;
       if (labelsByAddr[offset]) {
         for (const n of labelsByAddr[offset]) if (!names.includes(n)) names.push(n);
         if (!offsets.includes(offset)) offsets.push(offset);
@@ -115,7 +115,7 @@ export function updateMemoryView() {
   const memRowNames = (rowStart: number) => {
     const names: string[] = [];
     for (let c = 0; c < 4; c++) {
-      const offset = isStackView ? ((rowStart - c) >>> 0) : ((rowStart + c) >>> 0);
+      const offset = (rowStart + c) >>> 0;
       for (const n of (labelsByAddr[offset] || [])) if (!names.includes(n)) names.push(n);
     }
     const reg = mmioRegisterAt(rowStart);
@@ -141,7 +141,8 @@ export function updateMemoryView() {
     const mmioRoTitle = replayed ? REPLAYED_STATE_TITLE
       : reg ? `${reg.name} (${reg.access}) is read-only` : (mmioReadOnlyMessage(wordStart) || '');
     // Words and bytes of the row, in the order they are shown.
-    const offsets = [0, 1, 2, 3].map(c => (mmio || !isStackView) ? ((wordStart + c) >>> 0) : ((wordStart - c) >>> 0));
+    // Stack rows descend, but each word still covers A through A+3.
+    const offsets = [0, 1, 2, 3].map(c => (wordStart + c) >>> 0);
     const vals = offsets.map(o => mmio ? readMem(o, 1, true) & 0xFF : getMemByte(o));
     const label = mmio ? mmioLabel(wordStart) : programLabel(wordStart);
     let text: string, word: MemWord | null = null, bytes: MemByte[] | null = null;

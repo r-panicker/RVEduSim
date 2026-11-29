@@ -51,7 +51,8 @@ export async function loadYosysEngine() {
     for (const url of HDL_YOSYS_SOURCES) {
       try {
         hdlLog('Loading Yosys ' + HDL_YOSYS_VERSION + ' from ' + url, 'sys');
-        const mod: { runYosys?: RunYosys } = await import(/* webpackIgnore: true */ url);
+        const moduleUrl = new URL(url, location.href).href;
+        const mod: { runYosys?: RunYosys } = await import(/* webpackIgnore: true */ moduleUrl);
         if (typeof mod.runYosys !== 'function')
           throw new Error('The Yosys bundle did not export runYosys.');
         const run = mod.runYosys;

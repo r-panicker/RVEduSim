@@ -80,6 +80,23 @@ setTimeout(async () => {
     win.eval("document.getElementById('memRows').value='4';");
     win.setMemViewMode('word');
     const stackAddrs = Array.from(doc.querySelectorAll('#memView .addr')).map(el => parseInt(el.textContent, 16));
+    // Descending rows still contain bytes A..A+3, exactly as lw/sw and
+    // the word editor do. Distinct neighbours expose cross-word mixing.
+    const top = stackAddrs[0];
+    win.writeMem(top, 0x12345678, 4);
+    win.writeMem(top - 4, 0xaabbccdd, 4);
+    win.updateMemoryView();
+    const words = Array.from(doc.querySelectorAll('#memView .word-cell')).map(el => el.textContent);
+    if (words[0] !== '12345678' || words[1] !== 'aabbccdd') throw new Error('Stack words mix bytes from adjacent addresses: ' + words);
+    win.openMemWordOverlay(top);
+    if (doc.getElementById('memWordEditInput').value !== '0x12345678') throw new Error('Stack word editor disagrees with display');
+    win.commitMemWordEdit('0x11223344');
+    if (doc.querySelector('#memView .word-cell').textContent !== '11223344' || win.readMem(top, 4) !== 0x11223344) throw new Error('Stack word edit did not round trip');
+    win.setMemViewMode('bytes');
+    const bytes = Array.from(doc.querySelectorAll('#memView .mem-row-bytes')[0].children);
+    if (bytes.map(el => Number(el.dataset.addr)).join() !== [top, top + 1, top + 2, top + 3].join()) throw new Error('Stack byte addresses descend within a word');
+    if (bytes.map(el => el.textContent.trim()).join('') !== '44332211') throw new Error('Stack bytes are not little endian: ' + JSON.stringify(bytes.map(el => el.textContent)));
+    win.setMemViewMode('word');
     if (stackAddrs[0] - stackAddrs[1] !== 4 || stackAddrs[1] - stackAddrs[2] !== 4) {
       throw new Error(`Stack rows should decrease by 4 bytes, got ${stackAddrs.slice(0, 3).map(a => '0x' + a.toString(16))}`);
     }

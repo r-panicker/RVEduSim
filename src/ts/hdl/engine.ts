@@ -104,7 +104,8 @@ export async function loadHdlEngine() {
   if (hdlEngineLoading) return hdlEngineLoading;
   hdlEngineLoading = (async () => {
     let lastErr: unknown = null;
-    for (const base of HDL_ENGINE_SOURCES) {
+    for (const source of HDL_ENGINE_SOURCES) {
+      const base = new URL(source, location.href).href;
       try {
         hdlStatus('loading engine from ' + base + ' …', 'busy');
         const [ivlpp, ivl, vvp]: { default: HdlToolFactory }[] = await Promise.all([

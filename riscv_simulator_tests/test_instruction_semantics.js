@@ -227,6 +227,20 @@ const CASES = [
    'sw t1, buf, t3\nlw t2, buf',                                       { t2: 0x1234 }],
 ];
 
+// Directed modes must survive assembly, decode and register-file writes.
+CASES.push(
+  ['fadd.s rup', 'li t0, 0x3f800000\nfmv.w.x ft1, t0\nli t0, 0x33800000\nfmv.w.x ft2, t0',
+    'fadd.s ft0, ft1, ft2, rup\nfmv.x.w t2, ft0', { t2: 0x3f800001 }],
+  ['fcvt.s.w rmm', 'li t0, 16777217', 'fcvt.s.w ft0, t0, rmm\nfmv.x.w t2, ft0', { t2: 0x4b800001 }],
+  ['fdiv.s rdn', 'li t0, 0x3f800000\nfmv.w.x ft1, t0\nli t0, 0x40400000\nfmv.w.x ft2, t0',
+    'fdiv.s ft0, ft1, ft2, rdn\nfmv.x.w t2, ft0', { t2: 0x3eaaaaaa }],
+  ['fsqrt.s rup', 'li t0, 0x40000000\nfmv.w.x ft1, t0',
+    'fsqrt.s ft0, ft1, rup\nfmv.x.w t2, ft0', { t2: 0x3fb504f4 }],
+  ['fmadd.d fused cancellation',
+    'li t0, 1\nfcvt.d.w ft1, t0\nli t0, 134217728\nfcvt.d.w ft2, t0\nfdiv.d ft2, ft1, ft2\nfadd.d ft3, ft1, ft2\nfsub.d ft4, ft1, ft2\nfneg.d ft1, ft1',
+    'fmadd.d ft0, ft3, ft4, ft1\nfclass.d t2, ft0', { t2: 0x002 }],
+);
+
 const REG_INDEX = {
   zero: 0, ra: 1, sp: 2, gp: 3, tp: 4, t0: 5, t1: 6, t2: 7, s0: 8, s1: 9,
   a0: 10, a1: 11, a2: 12, a3: 13, a4: 14, a5: 15, a6: 16, a7: 17,

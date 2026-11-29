@@ -244,7 +244,23 @@ export function warnAboutLibgccHelpers(asm: GodboltAsmLine[] | undefined, optLev
   setStatus(`\u26a0\ufe0f Multiply/divide without the M extension \u2014 ${list} cannot be resolved`, 'warn');
 }
 
+let compilationGeneration = 0;
+let compilationController: AbortController | null = null;
+
+// An edit, reset, mode/settings change or newer compile invalidates all
+// pending results, including fetch implementations that ignore abort().
+export function cancelCCompilation() {
+  compilationGeneration++;
+  compilationController?.abort();
+  compilationController = null;
+}
+
 export async function compileAndAssembleC(cSourceText?: string) {
+  cancelCCompilation();
+  const generation = compilationGeneration;
+  const fingerprint = () => JSON.stringify([editor.value, editorState.language, compilerConfig, layout]);
+  const startedWith = fingerprint();
+  const isCurrent = () => generation === compilationGeneration && fingerprint() === startedWith;
   const source = (typeof cSourceText === 'string') ? cSourceText : (editor ? editor.value : '');
   if (!source.trim()) {
     log('No C code to compile.', 'error');
@@ -278,29 +294,35 @@ export async function compileAndAssembleC(cSourceText?: string) {
         }
       };
 
-      const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      const controller = compilationController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       const timeoutId = controller ? setTimeout(() => controller.abort(), 12000) : null;
-
-      const resp = await fetch(`https://godbolt.org/api/compiler/${compilerId}/compile`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify(body),
-        signal: controller ? controller.signal : undefined
-      });
-      if (timeoutId) clearTimeout(timeoutId);
-
-      if (resp && resp.ok) {
-        godboltData = await resp.json() as GodboltResponse;
-      } else if (resp) {
-        log(`Godbolt HTTP ${resp.status} status.`, 'warn');
+      try {
+        const resp = await fetch(`https://godbolt.org/api/compiler/${compilerId}/compile`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify(body),
+          signal: controller ? controller.signal : undefined
+        });
+        if (resp && resp.ok) {
+          godboltData = await resp.json() as GodboltResponse;
+        } else if (resp && isCurrent()) {
+          log(`Godbolt HTTP ${resp.status} status.`, 'warn');
+        }
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (compilationController === controller) compilationController = null;
       }
     } catch (err) {
-      log(`Godbolt connection notice: ${(err as Error).name === 'AbortError' ? 'timeout' : errorMessage(err)}`, 'info');
+      if (isCurrent()) log(`Godbolt connection notice: ${(err as Error).name === 'AbortError' ? 'timeout' : errorMessage(err)}`, 'info');
     }
   }
+
+  // No global state, status or compiler fallback from a stale request may
+  // replace what a newer action put on screen. The rest is synchronous.
+  if (!isCurrent()) return null;
 
   // 2. Fall back to a response injected by the test harness, so the
   // suites can exercise C mode without reaching the network. jsdom has no

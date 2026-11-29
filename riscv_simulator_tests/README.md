@@ -54,6 +54,17 @@ What each checks is in §12 of the specs. Each suite builds the page from `src/`
 (`page.js`), so there is no build to run first; `RVSIM_TEST_MINIFIED=1` tests the minified
 build. The root `package.json` provides esbuild and Svelte for it (`npm install` there once).
 
+`npm test` also includes `test_fp_rounding.js` (all static rounding modes,
+ties, subnormals, overflow and fused arithmetic) and `test_compile_races.js`
+(superseded responses, edits, reset, language and settings changes).
+
+`npm run test:offline-engines` is a separate real-browser check. It blocks
+external requests, serves the app under a path prefix, and runs actual
+Icarus/WASM simulation and Yosys synthesis using the public prebuilt core.
+It needs Chrome/Chromium; `CHROME_PATH` can name its executable. No private
+RTL is required. The Stack byte/word display and edit round trip are covered
+by `test_memory_row_granularity_and_shortcuts.js`.
+
 ---
 
 ## 📂 Detailed File-by-File Documentation

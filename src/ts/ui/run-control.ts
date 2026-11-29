@@ -2,7 +2,7 @@
 // toolbar buttons' states.
 
 import { assemble } from '../asm/assembler';
-import { compileAndAssembleC, countInstructions } from '../c/compile';
+import { cancelCCompilation, compileAndAssembleC, countInstructions } from '../c/compile';
 import { hdlChunkedStop, hdlStepBack, hdlStepOnce, hdlStopPlay, runHdlSimulation } from '../hdl/chunked';
 import { hdlLiveStop } from '../hdl/live';
 import { hdlDiscardTrace } from '../hdl/run';
@@ -505,6 +505,7 @@ export function togglePause() {
 }
 
 export function resetAll() {
+  cancelCCompilation();
   if (ui.engine === 'hdl') hdlDiscardTrace();
   run.running = false;
   if (run.timerId) { clearTimeout(run.timerId); run.timerId = null; }
