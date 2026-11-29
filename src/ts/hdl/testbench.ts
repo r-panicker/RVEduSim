@@ -15,7 +15,7 @@ import { hdlFindWrapper, hdlHex32, hdlModuleBody } from './verilog';
 
 // The register bank's path: the Settings override, or what discovery finds
 // (hdl/memory-images.ts).
-declare function hdlRegBankPath(): string | null;
+import { hdlRegBankPath } from './memory-images';
 
 // One run's inputs, baked into a testbench that is downloaded to run on its
 // own.

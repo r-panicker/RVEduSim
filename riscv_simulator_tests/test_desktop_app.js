@@ -77,7 +77,10 @@ function session(id) {
 async function launch(userData) {
   const v = await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: APP } } } });
   const page = session(v.sessionId);
-  await page.until(() => typeof window.hdlPickFolder === 'function' && !!document.querySelector('.cm-editor'), 30000);
+  await page.until(() => document.body?.dataset.booted === '1', 30000);
+  if (!(await page.eval(() => !!window.rvsimTest))) {
+    throw new Error('Build a test-enabled app with npm run desktop:build:test before running this suite.');
+  }
   // Errors from here on.
   await page.eval(() => { window.__errors = []; window.addEventListener('error', e => window.__errors.push(String(e.message))); });
   return page;
@@ -124,22 +127,22 @@ async function launch(userData) {
     }
 
     console.log('\n[2] Picking a folder with the button');
-    await page.eval(() => setSimEngineMode('hdl'));
+    await page.eval(() => window.rvsimTest.setSimEngineMode('hdl'));
     await page.until(() => { const b = document.getElementById('hdlFolderBtn'); return b && b.offsetParent !== null; }, 10000);
     await page.click('#hdlFolderBtn');
-    const loaded = await page.until(n => getHdlFiles().length === n, 10000, NFILES);
+    const loaded = await page.until(n => window.rvsimTest.getHdlFiles().length === n, 10000, NFILES);
     check('The ' + NFILES + ' sources in ' + path.basename(FOLDER) + '/ are loaded', loaded);
     const note = await page.eval(() => document.getElementById('hdlSourcesNote').textContent);
     check('The sources note names the folder', new RegExp(NFILES + ' loaded from ' + path.basename(FOLDER) + ', Wrapper found').test(note));
     await page.shot('rvsim_app_settings.png');
-    await page.eval(() => closeSettingsModal());
+    await page.eval(() => window.rvsimTest.closeSettingsModal());
 
     console.log('\n[3] Run from the toolbar');
-    await page.eval(() => { loadExample('dip_led').then(() => setDipSwitches(0x00ad)); });
+    await page.eval(() => { window.rvsimTest.loadExample('dip_led').then(() => window.rvsimTest.setDipSwitches(0x00ad)); });
     await page.until(() => /DIP/.test(document.getElementById('exampleSelect').selectedOptions[0].textContent), 10000);
     await sleep(300);
     await page.click('#runPauseBtn');
-    check('The LEDs show the switches after Run', await page.until(() => getLedState() === 0xad, 60000));
+    check('The LEDs show the switches after Run', await page.until(() => window.rvsimTest.getLedState() === 0xad, 60000));
     const log = await page.eval(() => [...document.querySelectorAll('#console div')].map(d => d.textContent).join('\n'));
     const m = /preprocess (\d+) ms, compile (\d+) ms/.exec(log);
     console.log('    ' + (m ? m[0] : 'no timing line'));
@@ -147,49 +150,49 @@ async function launch(userData) {
     await page.shot('rvsim_app_run.png');
 
     console.log('\n[3a] An Icarus run takes a switch while it runs');
-    await page.eval(() => { resetAll(); setDipSwitches(0x00ad); setHdlCycles(200000); });
+    await page.eval(() => { window.rvsimTest.resetAll(); window.rvsimTest.setDipSwitches(0x00ad); window.rvsimTest.setHdlCycles(200000); });
     await page.click('#runPauseBtn');
     await page.until(() => /running - cycle/.test(document.getElementById('statusBar').textContent), 60000);
     check('The Run button reads Pause while it runs', await page.eval(() => /Pause/.test(document.getElementById('runPauseBtn').textContent)));
     if (!(await page.eval(() => !!document.getElementById('dip0').offsetParent))) await page.click('#panelChip-peripherals');
     await page.click('#dip0');
-    const icFollowed = await page.until(() => getLedState() !== 0xad, 10000);
+    const icFollowed = await page.until(() => window.rvsimTest.getLedState() !== 0xad, 10000);
     const icStill = await page.eval(() => /running - cycle/.test(document.getElementById('statusBar').textContent));
     await page.shot('rvsim_app_icarus_chunks.png');
     check('A switch clicked during the run shows on the LEDs while it runs (LED 0x' +
-      (await page.eval(() => getLedState().toString(16))) + ')', icFollowed && icStill);
+      (await page.eval(() => window.rvsimTest.getLedState().toString(16))) + ')', icFollowed && icStill);
     await page.click('#runPauseBtn');
     const icPaused = await page.until(() => /HDL paused/.test(document.getElementById('statusBar').textContent), 10000);
-    const icAfter = await page.eval(() => [document.getElementById('statusBar').textContent, getHdlTrace().budget]);
+    const icAfter = await page.eval(() => [document.getElementById('statusBar').textContent, window.rvsimTest.getHdlTrace().budget]);
     check('Pause stops it part-way (' + icAfter.join(', ') + ')', icPaused && icAfter[1] < 200000);
-    await page.eval(() => resetAll());
+    await page.eval(() => window.rvsimTest.resetAll());
 
     console.log('\n[3b] Verilator, chosen in Settings');
-    await page.eval(() => openSettingsModal('simulator'));
+    await page.eval(() => window.rvsimTest.openSettingsModal('simulator'));
     check('The Simulator setting can be changed', !(await page.eval(() => document.getElementById('hdlSimulator').disabled)));
     await page.eval(() => { const s = document.getElementById('hdlSimulator'); s.value = 'verilator'; s.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.shot('rvsim_app_verilator_settings.png');
-    await page.eval(() => { closeSettingsModal(); setDipSwitches(0x005a); });
+    await page.eval(() => { window.rvsimTest.closeSettingsModal(); window.rvsimTest.setDipSwitches(0x005a); });
     await page.click('#runPauseBtn');
-    const vlLit = await page.until(() => getLedState() === 0x5a, 600000);
+    const vlLit = await page.until(() => window.rvsimTest.getLedState() === 0x5a, 600000);
     const vlLog = await page.eval(() => [...document.querySelectorAll('#console div')].map(d => d.textContent).join('\n'));
     const vb = /Verilator build ([\d.?]+) s \(([^)]+)\)|Reusing the Verilator model/.exec(vlLog);
     console.log('    ' + (vb ? vb[0] : 'no build line'));
     check('Run builds with Verilator and lights the LEDs', vlLit && !!vb);
     if (!vlLit || !vb) console.log(vlLog.split('\n').slice(-25).map(l => '    | ' + l).join('\n'));
-    await page.eval(() => { resetAll(); setHdlCycles(50000000); });
+    await page.eval(() => { window.rvsimTest.resetAll(); window.rvsimTest.setHdlCycles(50000000); });
     await page.click('#runPauseBtn');
     if (!(await page.until(() => /running live/.test(document.getElementById('statusBar').textContent), 60000)))
       console.log('    status: ' + (await page.eval(() => document.getElementById('statusBar').textContent)) + '\n' +
         (await page.eval(() => [...document.querySelectorAll('#console div')].slice(-15).map(d => '    | ' + d.textContent).join('\n'))));
-    await page.eval(() => setDipSwitches(0x000f));
-    const followed = await page.until(() => getLedState() === 0x0f, 10000);
+    await page.eval(() => window.rvsimTest.setDipSwitches(0x000f));
+    const followed = await page.until(() => window.rvsimTest.getLedState() === 0x0f, 10000);
     const stillLive = await page.eval(() => /running live/.test(document.getElementById('statusBar').textContent));
     check('A switch flipped during a live run shows on the LEDs while it runs', followed && stillLive);
     check('The Run button reads Pause while it runs', await page.eval(() => /Pause/.test(document.getElementById('runPauseBtn').textContent)));
     await page.click('#runPauseBtn');
     check('Pause stops it', await page.until(() => /paused/.test(document.getElementById('statusBar').textContent), 30000));
-    await page.eval(() => setHdlSimulator('icarus'));
+    await page.eval(() => window.rvsimTest.setHdlSimulator('icarus'));
     const fetched = await page.eval(() => performance.getEntriesByType('resource').map(e => e.name).filter(u => /verisim|yosys/.test(u)));
     check('No HDL engine was fetched (' + fetched.length + ')', fetched.length === 0);
     const errors = await page.eval(() => window.__errors);
@@ -198,12 +201,12 @@ async function launch(userData) {
 
     console.log('\n[4] The folder is remembered');
     page = await launch(userData);
-    check('A restart loads the same folder without asking', await page.until(n => getHdlFiles().length === n, 10000, NFILES));
-    await page.eval(() => hdlClearFiles());
+    check('A restart loads the same folder without asking', await page.until(n => window.rvsimTest.getHdlFiles().length === n, 10000, NFILES));
+    await page.eval(() => window.rvsimTest.hdlClearFiles());
     await page.close();
     page = await launch(userData);
     await sleep(1000);
-    check('Clear files forgets it', (await page.eval(() => getHdlFiles().length)) === 0);
+    check('Clear files forgets it', (await page.eval(() => window.rvsimTest.getHdlFiles().length)) === 0);
     await page.close();
     page = null;
   } catch (e) {

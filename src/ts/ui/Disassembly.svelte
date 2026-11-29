@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { activateOnKey } from './keyboard-activate';
   // The Disassembly panel: the machine-code table built by updateDisassembly()
   // in disassembly.ts, and its display options.
   import { viewRev } from './views.svelte';
@@ -9,7 +10,8 @@
 </script>
 
 {#snippet segs(list: DisasmSeg[])}{#each list as g}{#if g.k === 'text'}{g.s}{:else if g.k === 'label'}<span
-  class="disasm-target-label">{g.s}</span>{:else if g.k === 'imm'}<span class="disasm-imm" tabindex="0" aria-label={g.tip}
+  class="disasm-target-label">{g.s}</span>{:else if g.k === 'imm'}<span class="disasm-imm" role="button" tabindex="0"
+  onkeydown={e => activateOnKey(e, () => e.currentTarget.click())} aria-label={g.tip}
   data-imm={g.data}>{g.s}</span>{:else if g.k === 'cvar'}<span class="disasm-cvar-tag" title={g.title}>{g.s}</span>{:else}<span
   class="disasm-stage" style:color={g.colour}>{g.s}</span>{/if}{/each}{/snippet}
 

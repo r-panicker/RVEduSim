@@ -11,10 +11,13 @@
   import { toolbar, type StatSeg } from './toolbar-state';
   import { setLanguageMode, loadExample, EXAMPLE_SOURCES_VALUE } from './examples-language';
   import { setSimEngineMode } from './engine-mode';
-  import { openSettingsModal, openCreditsModal, saveFile, handleDownloadPick } from './execution';
+  import { saveFile, handleDownloadPick } from "./downloads";
+import { openCreditsModal } from "./about";
+import { openSettingsModal } from "./settings";
   import { loadFile } from './file-io';
-  import { editorHistory } from './editor';
-  import { openFindReplace, setEditorHints } from './find-replace';
+  import { editorCommands } from "./editor-document";
+  import { openFindReplace } from "./find-replace";
+import { setEditorHints } from "./editor-controller";
   import { assembleOnly, resetAll, stepBack, stepOnce, toggleRunPause } from './run-control';
   import { toggleVisualisation } from './datapath';
   import Icon from './Icon.svelte';
@@ -87,8 +90,8 @@
         <button type="button" class="btn" id="btnOpen" onclick={() => fileLoader.click()} title="Open RISC-V assembly or C source file"><Icon name="open" /><span class="word">Open</span></button>
         <button type="button" class="btn" id="btnSave" onclick={saveFile} title="Save source code to file"><Icon name="save" /><span class="word">Save</span></button>
         <span class="gap"></span>
-        <button type="button" class="btn icon-only" id="btnUndo" onclick={() => editorHistory.undo()} disabled={!t.undo.on} class:inactive={!t.undo.on} title={t.undo.title}><Icon name="undo" /></button>
-        <button type="button" class="btn icon-only" id="btnRedo" onclick={() => editorHistory.redo()} disabled={!t.redo.on} class:inactive={!t.redo.on} title={t.redo.title}><Icon name="redo" /></button>
+        <button type="button" class="btn icon-only" id="btnUndo" onclick={() => editorCommands.undo()} disabled={!t.undo.on} class:inactive={!t.undo.on} title={t.undo.title}><Icon name="undo" /></button>
+        <button type="button" class="btn icon-only" id="btnRedo" onclick={() => editorCommands.redo()} disabled={!t.redo.on} class:inactive={!t.redo.on} title={t.redo.title}><Icon name="redo" /></button>
         <button type="button" class="btn icon-only" id="btnFind" onclick={() => openFindReplace(false)} title="Find &amp; Replace in code editor (Ctrl+F / Ctrl+H)"><Icon name="find" /></button>
         <button type="button" class="btn icon-only hints" id="btnHints" class:on={t.hints} aria-pressed={t.hints} onclick={() => setEditorHints(!t.hints)}
           title={t.hints ? 'Editor help on: hovering a word explains it, and an instruction\'s operands are shown while typing. Click to turn off'

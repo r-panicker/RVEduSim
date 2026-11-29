@@ -32,7 +32,7 @@
     {#if it.kind === 'panel'}
       <Panel p={it} focused={d.focusedFloat === it.name} />
     {:else}
-      <div class={it.kind === 'hsplit' ? 'panel-hsplitter' : 'panel-vsplitter'} title="Drag to resize · double-click to even out"
+      <div role="separator" aria-orientation={it.kind === 'hsplit' ? 'vertical' : 'horizontal'} aria-label="Panel divider" class={it.kind === 'hsplit' ? 'panel-hsplitter' : 'panel-vsplitter'} title="Drag to resize · double-click to even out"
         onpointerdown={e => onSplitterDown(e, it)} onpointermove={onSplitterMove} onpointerup={onSplitterUp}
         onpointercancel={onSplitterUp} ondblclick={() => onSplitterReset(it)}></div>
     {/if}

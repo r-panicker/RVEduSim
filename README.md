@@ -92,12 +92,15 @@ npm run desktop:build && desktop/target/release/rvedusim
 ### Tests
 
 ```bash
-cd riscv_simulator_tests
 npm install
-npm test
+npm --prefix riscv_simulator_tests install
+npm --prefix riscv_simulator_tests test
 ```
 
-Each suite is a Node script that loads the page in jsdom and can be run on its own. The suites that need a processor's RTL skip themselves unless `RVSIM_CORE_DIR` names a folder holding `RV.v`, its modules and `Wrapper.v` (see `core_dir.js`). The native engine, Verilator and app suites run on the prebuilt core in `examples/hdl/` without one; they need the desktop app's builds.
+`npm run typecheck` checks TypeScript modules and Svelte components.
+`npm run check:architecture` verifies application dependency boundaries and production/test separation.
+
+Each suite can be run on its own. Most load the application in jsdom; separate suites cover pure machine logic, Chrome and the desktop app. The suites that need a processor's RTL skip themselves unless `RVSIM_CORE_DIR` names a folder holding `RV.v`, its modules and `Wrapper.v` (see `core_dir.js`). The native engine, Verilator and app suites run on the prebuilt core in `examples/hdl/` without one; they need the desktop app's builds. See [the test guide](riscv_simulator_tests/README.md) for individual commands and prerequisites.
 
 ## Licence
 

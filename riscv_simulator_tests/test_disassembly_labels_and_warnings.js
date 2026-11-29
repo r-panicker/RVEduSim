@@ -18,10 +18,9 @@ const dom = new JSDOM(htmlContent, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -59,10 +58,10 @@ const doc = win.document;
 setTimeout(async () => {
   try {
     // 1. Verify ASM Disassembly Labels
-    win.setLanguageMode('asm');
-    await win.loadExample('fib');
-    win.assembleOnly();
-    win.switchTab('disassembly');
+    win.rvsimTest.setLanguageMode('asm');
+    await win.rvsimTest.loadExample('fib');
+    win.rvsimTest.assembleOnly();
+    win.rvsimTest.switchTab('disassembly');
 
     const disasm = doc.getElementById('disassemblyDisplay');
     if (!disasm) throw new Error('disassemblyDisplay element not found');
@@ -86,10 +85,10 @@ setTimeout(async () => {
     console.log('✅ Target label annotations verified!');
 
     // 3. Verify C Mode Disassembly Labels (e.g. Fibonacci)
-    win.setLanguageMode('c');
-    await win.loadExample('fibonacci_c');
-    await win.assembleOnly();
-    win.switchTab('disassembly');
+    win.rvsimTest.setLanguageMode('c');
+    await win.rvsimTest.loadExample('fibonacci_c');
+    await win.rvsimTest.assembleOnly();
+    win.rvsimTest.switchTab('disassembly');
 
     const cLabelRows = disasm.querySelectorAll('.disasm-label-row');
     const cLabelNames = Array.from(disasm.querySelectorAll('.disasm-label-name')).map(el => el.textContent.trim());

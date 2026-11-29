@@ -1,44 +1,28 @@
+import { PDP_COLOUR } from './pipeline-colours';
 // ================================================================
 // Datapath animation
 // ================================================================
-// The lecture's single-cycle datapath (Microarch.svg, embedded in
-// index.html as #dpSvg), animated one phase at a time for the
-// instruction at the PC, with the program's own register and memory
-// values. Everything is
-// computed the way the course's RV/ sources compute it - Decoder.v's
-// table, Extend.v, ALU.v and PC_Logic.v - rather than taken from the
-// functional model, so what the diagram shows is what that hardware
-// would do. The last phase is the clock edge, and stepping past it
-// executes the instruction. The pipelined drawing, the pipeline timeline
-// and the strip that holds them follow, and the file ends with the
-// page's boot and the functions it puts on window.
+// Animates src/figures/datapath-single.svg, mounted as #dpSvg by
+// DatapathDock.svelte, for the instruction at the PC. Signals are computed
+// from the control-unit model with the program's register and memory values;
+// the final phase is the clock edge, which executes the instruction.
+// Also contains the pipelined drawing, timeline and visualization controls.
 
-import { compileAndAssembleC } from '../c/compile';
-import { cProgram } from '../c/state';
 import { ABI_NAMES } from '../isa/instructions';
 import { ALU_OP_NAMES, DECODER_TABLE, IMM_SRC_NAMES, aluCompute, ctlBit, extendImm, pcLogic, type AluFlags, type DecoderRow } from '../machine/control';
-import { getMemByte, readMem, setMemByte, writeMem } from '../machine/memory';
+import { readMem } from '../machine/memory';
 import { pipeBhtIndex, pipeEvaluate, pipeline } from '../machine/pipeline';
-import { cpu, layout, oled, program, run, stepHistory, ui } from '../machine/state';
-import { setDisasmViewMode } from './disassembly';
-import { editor, formatActiveInstructionSignature, riscvAutocomplete } from './editor';
-import { editorState } from './editor-state';
-import { hdlInitSources } from './engine-mode';
-import { loadExample, setLanguageMode, startExampleSources, updateExampleSelectorOptions } from './examples-language';
-import { closeCompilerConfigPanel, countVisit, findNextValidInstructionLine, openBpFigure, toggleBreakpoint, toggleCompilerConfigPanel } from './execution';
-import { closeFindReplace, findNext, findPrev, handleFindKey, heldAxisKeys, initCodeMirrorEditor, openFindReplace, replaceAll, replaceCurrent, toggleFindCase, updateFindMatches } from './find-replace';
-import { setLocalsDecSigned } from './locals';
-import { memViewMode, openMemWordOverlay, setMemDecSigned, setMemViewMode, startMemWordCellEdit } from './memory-register-views';
-import { RISCV_AUTOCOMPLETE_DOCS, escapeHtml, extractEditorSymbols, getAssemblyLineContext, mobileMode, mobileTab, panelDock, setMobileTab, setPanelChipShown, setPanelVisible, setRegDecSigned } from './panels';
-import { bumpAccelAxis, clearOledDisplay, initPeripherals, updateAccelValues } from './peripherals';
-import { restoreSettings } from './settings-store';
-import { assembleOnly, resetAll, runProgram, stepBack, stepOnce, toggleRunPause, updateToolbarButtonStates } from './run-control';
-import { toggleWaveDock } from './waveform';
+import { cpu, layout, program, run, stepHistory, ui } from '../machine/state';
+import { openBpFigure } from './about';
 import { byId, targetEl } from './dom';
+import { editorState } from './editor-state';
+import { escapeHtml } from './html';
+import { pageMode, setPageMode } from './page-layout';
+import { mobileMode, mobileTab, panelDock, setMobileTab, setPanelChipShown, setPanelVisible } from './panels';
+import { stepBack, stepOnce } from './run-control';
 import { redrawToolbar, toolbar } from './toolbar-state';
 import { redraw } from './views.svelte';
-import { pageMode, setPageMode } from './page-layout';
-
+import { toggleWaveDock } from './waveform';
 
 // The instruction at the PC as the single-cycle diagram sees it: its
 // fields, and, when the diagram can draw it, every value on every wire.
@@ -134,7 +118,7 @@ export function dpEvaluate(): DpEval {
 // used. That needs every segment to end at a junction; the lecture
 // drawing's own segments run straight through ten of them (the PC out,
 // RD1, RD2, ExtImm, ALUResult, funct3 and the ALUSrcA/ALUSrcB/PCSrc
-// buses), so the copy in index.html splits those into `a` and `b` halves
+// buses), so datapath-single.svg splits those into `a` and `b` halves
 // at the junction.
 // segs: the drawing's segments (data-e); pts: the path; park: a free spot.
 export interface DpWire { segs: (string | number)[]; pts: number[][]; park?: number[] }
@@ -631,7 +615,6 @@ export function dpDrawStatic(k: number) {
   }
 }
 
-
 // ---- The instruction's encoding -------------------------------------
 // The instruction's 32 bits, split the way its format splits them, and
 // what each field means. The Instr bus slices the word the same way for
@@ -993,19 +976,18 @@ export function dpSetSpeed(v: string) {
 }
 
 // ---- The pipelined datapath -----------------------------------------
-// The pipelined microarchitecture (Microarch_pipelined_full.svg), one
+// The pipelined microarchitecture (datapath-pipelined*.svg), one
 // clock cycle per step: every stage's wires in that stage's colour, with
 // the hazard unit's signals and each stage's instruction above it. A
 // forwarded value keeps the colour of the stage it came from. The values
 // are the pipeline's own (pipeEvaluate), so the drawing shows what the
 // model is about to clock.
 export const PDP_DRAW = {"full":{"width":3460,"routes":{"f_pc":{"segs":["2.0","2.1"],"pts":[[501.5,903.5],[622,903.5]]},"f_pcf_mux":{"segs":["2.0","106.0","126.0","127.0","206.0"],"pts":[[501.5,903.5],[554.5,903.5],[554.5,1151.5],[138.5,1151.5],[138.5,1039.5],[170.6,1039.5]]},"f_pcf_d":{"segs":["2.0","106.0","106.1","201.0"],"pts":[[501.5,903.5],[554.5,903.5],[554.5,1496.5],[911,1496.5]]},"f_four":{"segs":["20.0"],"pts":[[56.5,762.5],[123.6,762.5]]},"f_addA":{"segs":["19.0"],"pts":[[187.5,797.5],[265.5,797.5]]},"f_addB":{"segs":["117.0"],"pts":[[232.5,998.5],[264.8,998.5]]},"f_pcin":{"segs":["105.0"],"pts":[[339.5,901.5],[426.5,901.5]]},"f_instr":{"segs":["3.0"],"pts":[[853.5,944.5],[911,944.5]]},"d_funct3":{"segs":["3.2","15.1","15.2","15.3","15.4","113.0","113.1"],"pts":[[965,944.5],[1026,944.5],[1026,238.5],[1219.7,238.5]]},"d_op":{"segs":["3.2","15.2","15.3","15.4","94.0"],"pts":[[965,944.5],[1026,944.5],[1026,379.5],[1219.9,379.5]]},"d_funct7":{"segs":["3.2","15.3","15.4","95.0"],"pts":[[965,944.5],[1026,944.5],[1026,511.5],[1219.9,511.5]]},"d_rs1":{"segs":["3.2","5.0","15.4"],"pts":[[965,944.5],[1026,944.5],[1026,905.5],[1209.5,905.5]]},"d_rs2":{"segs":["3.2","15.5","162.0"],"pts":[[965,944.5],[1026,944.5],[1026,1020.5],[1205,1020.5]]},"d_rd":{"segs":["3.2","6.0","15.5","15.6","197.0","199.0","199.1"],"pts":[[965,944.5],[1026,944.5],[1026,1143.5],[1081.5,1143.5],[1081.5,1447.5],[1768,1447.5]]},"d_imm":{"segs":["3.2","15.5","15.6","15.7","27.0"],"pts":[[965,944.5],[1026,944.5],[1026,1350.5],[1352,1350.5]]},"d_immsrc":{"segs":["110.0","110.1","110.2","115.0","115.1"],"pts":[[1445.5,656.5],[1445.5,651.6],[1596.5,651.6],[1596.5,1268.5],[1465.5,1268.5],[1465.5,1306.4]]},"d_ext":{"segs":["28.0"],"pts":[[1561.5,1350.5],[1768,1350.5]]},"d_rd1":{"segs":["153.0"],"pts":[[1569.5,946.5],[1648,946.5]]},"d_rd2":{"segs":["160.0"],"pts":[[1569.5,1128.5],[1648,1128.5]]},"d_rd1_e":{"segs":["141.0","152.0","169.0"],"pts":[[1713.5,992.5],[1743.5,992.5],[1743.5,899.5],[1768,899.5]]},"d_rd2_e":{"segs":["147.0","159.0","170.0"],"pts":[[1712.5,1175.5],[1746.5,1175.5],[1746.5,1080.5],[1768,1080.5]]},"d_pcd":{"segs":["201.2"],"pts":[[965,1496.5],[1768,1496.5]]},"d_pcs":{"segs":["109.0"],"pts":[[1451,170.5],[1768,170.5]]},"d_funct3_pc":{"segs":["3.2","15.1","15.2","15.3","15.4","113.0","x.25","x.26","x.27","x.28"],"pts":[[965,944.5],[1026,944.5],[1026,238.5],[1188,238.5],[1188,86.5],[1600,86.5],[1600,240.5],[1768,240.5]]},"d_regwrite":{"segs":["189.0"],"pts":[[1451,311.5],[1768,311.5]]},"d_memtoreg":{"segs":["188.0"],"pts":[[1451,372.5],[1768,372.5]]},"d_memwrite":{"segs":["186.0"],"pts":[[1451,435.5],[1768,435.5]]},"d_aluctl":{"segs":["184.0"],"pts":[[1454.5,506.5],[1768,506.5]]},"d_alusrcb":{"segs":["x.11"],"pts":[[1451,612],[1768,612]]},"e_rd1":{"segs":["141.2"],"pts":[[1823,899.5],[2077.9,899.5]]},"e_rd2":{"segs":["147.2"],"pts":[[1823,1080.5],[1994.4,1080.5]]},"e_srca":{"segs":["x.0","x.1"],"pts":[[2143.5,946.5],[2300,946.5]]},"e_fwdb":{"segs":["123.0","123.1"],"pts":[[2056.5,1128.5],[2304.2,1128.5]]},"e_wd":{"segs":["104.0","104.1","123.0","134.0"],"pts":[[2056.5,1128.5],[2078.5,1128.5],[2078.5,1278.5],[2628,1278.5]]},"e_ext":{"segs":["28.2","118.0","124.0"],"pts":[[1823,1350.5],[1868.5,1350.5],[1868.5,1223.5],[2304,1223.5]]},"e_ext_pc":{"segs":["21.0","21.1","28.2","107.0","118.1","208.0","208.1"],"pts":[[1823,1350.5],[1868.5,1350.5],[1868.5,1600.5],[42.5,1600.5],[42.5,835.5],[123.9,835.5]]},"e_pce":{"segs":["201.4","207.0","209.0","209.1","x.21","x.22"],"pts":[[1823,1496.5],[1837.5,1496.5],[1837.5,1551.5],[102.5,1551.5],[102.5,944],[169.5,944]]},"e_srcb":{"segs":["122.0"],"pts":[[2361.5,1175.5],[2392.6,1175.5]]},"e_alu":{"segs":["14.0"],"pts":[[2509.5,1024.5],[2628,1024.5]]},"e_flags":{"segs":["79.0","83.0"],"pts":[[2508.5,936.5],[2537.5,936.5],[2537.5,279.5]]},"e_rd":{"segs":["197.2"],"pts":[[1823,1447.5],[2628,1447.5]]},"e_pcs":{"segs":["109.2"],"pts":[[1823,170.5],[2433,170.5]]},"e_funct3":{"segs":["x.30"],"pts":[[1823,240.5],[2433,240.5]]},"e_regwrite":{"segs":["189.2"],"pts":[[1823,311.5],[2628,311.5]]},"e_memtoreg":{"segs":["188.2"],"pts":[[1823,372.5],[2628,372.5]]},"e_memwrite":{"segs":["186.2"],"pts":[[1823,435.5],[2628,435.5]]},"e_aluctl":{"segs":["183.0","184.2"],"pts":[[1823,506.5],[2452.5,506.5],[2452.5,881.6]]},"e_alusrcb":{"segs":["x.13","x.14","x.15","x.16"],"pts":[[1823,612],[2230,612],[2230,1062],[2333,1062],[2333,1111.6]]},"e_pcsrc_top":{"segs":["84.0","85.0","85.1","136.0","137.0"],"pts":[[2561.5,170.5],[2610.5,170.5],[2610.5,57.5],[158.5,57.5],[158.5,733.8]]},"e_pcsrc_low":{"segs":["84.0","85.0","136.0","137.0","226.0","sel.0"],"pts":[[2561.5,170.5],[2610.5,170.5],[2610.5,57.5],[158.5,57.5],[158.5,638.5],[209.5,638.5],[209.5,933.4]]},"m_addr":{"segs":["14.2","14.3"],"pts":[[2682,1024.5],[2876.4,1024.5]]},"m_alu_w":{"segs":["13.0","14.2","164.0"],"pts":[[2682,1024.5],[2715.5,1024.5],[2715.5,1408.5],[3167,1408.5]]},"m_fwd_ae":{"segs":["14.2","128.0","128.1","142.0","164.0","164.1","165.0","165.1"],"pts":[[2682,1024.5],[2715.5,1024.5],[2715.5,1560.5],[1944.5,1560.5],[1944.5,994.5],[2078.8,994.5]]},"m_fwd_be":{"segs":["14.2","128.0","128.1","148.0","164.0","164.1","165.1"],"pts":[[2682,1024.5],[2715.5,1024.5],[2715.5,1560.5],[1944.5,1560.5],[1944.5,1174.5],[1991.2,1174.5]]},"m_wd":{"segs":["134.2"],"pts":[[2682,1278.5],[2784.2,1278.5]]},"m_dmwd":{"segs":["133.0"],"pts":[[2846.5,1307.5],[2879.2,1307.5]]},"m_rdata":{"segs":["24.0"],"pts":[[3111.5,1021.5],[3167,1021.5]]},"m_rd":{"segs":["197.4"],"pts":[[2682,1447.5],[3167,1447.5]]},"m_regwrite":{"segs":["189.4"],"pts":[[2682,311.5],[3167,311.5]]},"m_memtoreg":{"segs":["188.4"],"pts":[[2682,372.5],[3167,372.5]]},"m_memwrite":{"segs":["185.0","186.4","186.5"],"pts":[[2682,435.5],[2998.5,435.5],[2998.5,961.2]]},"w_rdata":{"segs":["12.0","23.0","24.2"],"pts":[[3221,1021.5],[3274.5,1021.5],[3274.5,1330.5],[3325.8,1330.5]]},"w_alu":{"segs":["13.2"],"pts":[[3221,1408.5],[3329.1,1408.5]]},"w_memtoreg":{"segs":["187.0","188.6"],"pts":[[3221,372.5],[3362.5,372.5],[3362.5,1303]]},"w_result":{"segs":["11.0","11.1","22.0"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5]]},"w_rf":{"segs":["11.0","11.1","22.0","29.0","30.0","30.1","100.0","100.1","100.2","100.3"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[1164.5,1650.5],[1164.5,1199.5],[1213.1,1199.5]]},"w_fwd_1d":{"segs":["11.0","11.1","22.0","100.1","100.2","100.3","154.0","171.0","171.1"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[1613.5,1650.5],[1613.5,1040.5],[1649,1040.5]]},"w_fwd_2d":{"segs":["11.0","11.1","22.0","100.1","100.2","100.3","161.0","171.1"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[1613.5,1650.5],[1613.5,1222.5],[1647.5,1222.5]]},"w_fwd_ae":{"segs":["11.0","11.1","22.0","100.2","100.3","166.1","166.2","167.0"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[1905.5,1650.5],[1905.5,947.5],[2078.6,947.5]]},"w_fwd_be":{"segs":["11.0","11.1","22.0","100.2","100.3","166.2","168.0"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[1905.5,1650.5],[1905.5,1129.5],[1992.7,1129.5]]},"w_fwd_m":{"segs":["11.0","11.1","22.0","100.3","135.0","163.0"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[2747.5,1650.5],[2747.5,1341.5],[2786.7,1341.5]]},"w_rd":{"segs":["195.0","196.0","197.6","198.1","200.0"],"pts":[[3221,1447.5],[3250.5,1447.5],[3250.5,1704.5],[1124.5,1704.5],[1124.5,1142.5],[1209.7,1142.5]]},"w_regwrite":{"segs":["189.6","189.7","190.0","191.0","192.0","193.0","194.0","194.1"],"pts":[[3221,311.5],[3364.5,311.5],[3364.5,4.5],[1156.5,4.5],[1156.5,730.5],[1428.5,730.5],[1428.5,831.7]]},"h_stallf":{"segs":["264.0"],"pts":[[463.5,1948.4],[463.5,1013.5]]},"h_stalld":{"segs":["263.0"],"pts":[[927.5,1945.8],[927.5,1522.5]]},"h_flushd":{"segs":["262.0"],"pts":[[956.5,1949.6],[956.5,1513.5]]},"h_flushe":{"segs":["261.0"],"pts":[[1797.5,1947.6],[1797.5,1511.5]]},"h_fwd_1d":{"segs":["155.0","256.0","257.0"],"pts":[[1730.5,1951.1],[1730.5,1081.5],[1683.5,1081.5],[1683.5,1051.5]]},"h_fwd_2d":{"segs":["255.0"],"pts":[[1678.5,1950],[1678.5,1233.5]]},"h_fwd_ae":{"segs":["259.0"],"pts":[[2113.5,1946.8],[2113.5,1002.5]]},"h_fwd_be":{"segs":["258.0"],"pts":[[2028.5,1950.5],[2028.5,1185.5]]},"h_fwd_m":{"segs":["260.0"],"pts":[[2820.5,1953.7],[2820.5,1361.5]]},"e_srca_alu":{"segs":["x.2"],"pts":[[2365,946.5],[2384.6,946.5]]},"e_zero":{"segs":["x.3"],"pts":[[2280,899.5],[2300,899.5]]},"e_pce_a":{"segs":["201.4","209.0","x.4","x.5","x.6"],"pts":[[1823,1496.5],[1837.5,1496.5],[1837.5,1525],[2205,1525],[2205,994.5],[2300,994.5]]},"e_rd1_pc":{"segs":["x.0","x.17","x.18","x.19","x.20"],"pts":[[2143.5,946.5],[2155,946.5],[2155,1740],[72,1740],[72,992],[169.5,992]]},"d_alusrca":{"segs":["x.7"],"pts":[[1454.5,573.5],[1768,573.5]]},"e_alusrca":{"segs":["x.9","x.10"],"pts":[[1823,573.5],[2332.5,573.5],[2332.5,883.6]]},"e_four":{"segs":["x.24"],"pts":[[2281,1175.5],[2300.5,1175.5]]}},"muxes":{"pcTop":{"e":"16","ins":{"0":[124.5,762.5],"1":[124.5,835.5]},"out":[189.5,797.5]},"fwd1D":{"e":"149","ins":{"0":[1648.5,946.5],"1":[1648.5,1040.5]},"out":[1713.5,992.5]},"fwd2D":{"e":"156","ins":{"0":[1648.5,1128.5],"1":[1648.5,1222.5]},"out":[1713.5,1175.5]},"fwdAE":{"e":"139","ins":{"00":[2076.5,899.5],"01":[2076.5,947.5],"10":[2076.5,994.5]},"out":[2141.5,946.5]},"fwdBE":{"e":"143","ins":{"00":[1992.5,1080.5],"01":[1992.5,1129.5],"10":[1992.5,1174.5]},"out":[2057.5,1128.5]},"fwdM":{"e":"130","ins":{"0":[2784.5,1278.5],"1":[2784.5,1341.5]},"out":[2848.5,1307.5]},"result":{"e":"8","ins":{"1":[3327.5,1330.5],"0":[3327.5,1408.5]},"out":[3392.5,1360.5]},"pcLow":{"e":"muxPC","ins":{"00":[169.5,1039.5],"01":[169.5,944],"11":[169.5,992]},"out":[234.5,998.5]},"aluSrcA":{"e":"muxA","ins":{"01":[2300,899.5],"x0":[2300,946.5],"11":[2300,994.5]},"out":[2365,946.5]},"aluSrcB":{"e":"119","ins":{"x0":[2300.5,1128.5],"01":[2300.5,1175.5],"11":[2300.5,1223.5]},"out":[2365.5,1175.5]}},"blocks":{"pc":"1","im":"0","rf":"4","decoder":"86","extend":"26","alu":"55","pcLogic":"82","dm":"7","regD":"223","regE":"224","regM":"225","regW":"217","hazard":"242","adder":"41"}},"bp":{"width":3460,"routes":{"f_pc":{"segs":["2.0","2.1"],"pts":[[541.5,903.5],[622,903.5]]},"f_pcf_d":{"segs":["2.0","106.0","106.1","201.0"],"pts":[[541.5,903.5],[554.5,903.5],[554.5,1496.5],[911,1496.5]]},"f_four":{"segs":["20.0"],"pts":[[56.5,762.5],[123.6,762.5]]},"f_addA":{"segs":["19.0"],"pts":[[187.5,797.5],[265.5,797.5]]},"f_addB":{"segs":["b.0"],"pts":[[234.5,998.5],[264.8,998.5]]},"f_pcin":{"segs":["b.4"],"pts":[[433,922.5],[462,922.5]]},"f_instr":{"segs":["3.0"],"pts":[[853.5,944.5],[911,944.5]]},"d_funct3":{"segs":["3.2","15.1","15.2","15.3","15.4","113.0","113.1"],"pts":[[965,944.5],[1026,944.5],[1026,238.5],[1219.7,238.5]]},"d_op":{"segs":["3.2","15.2","15.3","15.4","94.0"],"pts":[[965,944.5],[1026,944.5],[1026,379.5],[1219.9,379.5]]},"d_funct7":{"segs":["3.2","15.3","15.4","95.0"],"pts":[[965,944.5],[1026,944.5],[1026,511.5],[1219.9,511.5]]},"d_rs1":{"segs":["3.2","5.0","15.4"],"pts":[[965,944.5],[1026,944.5],[1026,905.5],[1209.5,905.5]]},"d_rs2":{"segs":["3.2","15.5","162.0"],"pts":[[965,944.5],[1026,944.5],[1026,1020.5],[1205,1020.5]]},"d_rd":{"segs":["3.2","6.0","15.5","15.6","197.0","199.0","199.1"],"pts":[[965,944.5],[1026,944.5],[1026,1143.5],[1081.5,1143.5],[1081.5,1447.5],[1768,1447.5]]},"d_imm":{"segs":["3.2","15.5","15.6","15.7","27.0"],"pts":[[965,944.5],[1026,944.5],[1026,1350.5],[1352,1350.5]]},"d_immsrc":{"segs":["110.0","110.1","110.2","115.0","115.1"],"pts":[[1445.5,656.5],[1445.5,651.6],[1596.5,651.6],[1596.5,1268.5],[1465.5,1268.5],[1465.5,1306.4]]},"d_ext":{"segs":["28.0"],"pts":[[1561.5,1350.5],[1768,1350.5]]},"d_rd1":{"segs":["153.0"],"pts":[[1569.5,946.5],[1648,946.5]]},"d_rd2":{"segs":["160.0"],"pts":[[1569.5,1128.5],[1648,1128.5]]},"d_rd1_e":{"segs":["141.0","152.0","169.0"],"pts":[[1713.5,992.5],[1743.5,992.5],[1743.5,899.5],[1768,899.5]]},"d_rd2_e":{"segs":["147.0","159.0","170.0"],"pts":[[1712.5,1175.5],[1746.5,1175.5],[1746.5,1080.5],[1768,1080.5]]},"d_pcd":{"segs":["201.2"],"pts":[[965,1496.5],[1768,1496.5]]},"d_pcs":{"segs":["109.0"],"pts":[[1451,170.5],[1768,170.5]]},"d_funct3_pc":{"segs":["3.2","15.1","15.2","15.3","15.4","113.0","x.25","x.26","x.27","x.28"],"pts":[[965,944.5],[1026,944.5],[1026,238.5],[1188,238.5],[1188,86.5],[1600,86.5],[1600,240.5],[1768,240.5]]},"d_regwrite":{"segs":["189.0"],"pts":[[1451,311.5],[1768,311.5]]},"d_memtoreg":{"segs":["188.0"],"pts":[[1451,372.5],[1768,372.5]]},"d_memwrite":{"segs":["186.0"],"pts":[[1451,435.5],[1768,435.5]]},"d_aluctl":{"segs":["184.0"],"pts":[[1454.5,506.5],[1768,506.5]]},"d_alusrcb":{"segs":["x.11"],"pts":[[1451,612],[1768,612]]},"e_rd1":{"segs":["141.2"],"pts":[[1823,899.5],[2077.9,899.5]]},"e_rd2":{"segs":["147.2"],"pts":[[1823,1080.5],[1994.4,1080.5]]},"e_srca":{"segs":["x.0","x.1"],"pts":[[2143.5,946.5],[2300,946.5]]},"e_fwdb":{"segs":["123.0","123.1"],"pts":[[2056.5,1128.5],[2304.2,1128.5]]},"e_wd":{"segs":["104.0","104.1","123.0","134.0"],"pts":[[2056.5,1128.5],[2078.5,1128.5],[2078.5,1278.5],[2628,1278.5]]},"e_ext":{"segs":["28.2","118.0","124.0"],"pts":[[1823,1350.5],[1868.5,1350.5],[1868.5,1223.5],[2304,1223.5]]},"e_ext_pc":{"segs":["21.0","21.1","28.2","107.0","118.1","208.0","208.1"],"pts":[[1823,1350.5],[1868.5,1350.5],[1868.5,1600.5],[42.5,1600.5],[42.5,835.5],[123.9,835.5]]},"e_pce":{"segs":["201.4","207.0","207.1","209.0","209.1","x.21","x.22"],"pts":[[1823,1496.5],[1837.5,1496.5],[1837.5,1551.5],[102.5,1551.5],[102.5,957],[169.5,957]]},"e_srcb":{"segs":["122.0"],"pts":[[2361.5,1175.5],[2392.6,1175.5]]},"e_alu":{"segs":["14.0"],"pts":[[2509.5,1024.5],[2628,1024.5]]},"e_flags":{"segs":["79.0","83.0"],"pts":[[2508.5,936.5],[2537.5,936.5],[2537.5,279.5]]},"e_rd":{"segs":["197.2"],"pts":[[1823,1447.5],[2628,1447.5]]},"e_pcs":{"segs":["109.2"],"pts":[[1823,170.5],[2433,170.5]]},"e_funct3":{"segs":["x.30"],"pts":[[1823,240.5],[2433,240.5]]},"e_regwrite":{"segs":["189.2"],"pts":[[1823,311.5],[2628,311.5]]},"e_memtoreg":{"segs":["188.2"],"pts":[[1823,372.5],[2628,372.5]]},"e_memwrite":{"segs":["186.2"],"pts":[[1823,435.5],[2628,435.5]]},"e_aluctl":{"segs":["183.0","184.2"],"pts":[[1823,506.5],[2452.5,506.5],[2452.5,881.6]]},"e_alusrcb":{"segs":["x.13","x.14","x.15","x.16"],"pts":[[1823,612],[2230,612],[2230,1062],[2333,1062],[2333,1111.6]]},"e_pcsrc_top":{"segs":["84.0","84.1","85.0","85.1","136.0","137.0"],"pts":[[2561.5,170.5],[2610.5,170.5],[2610.5,57.5],[158.5,57.5],[158.5,733.8]]},"e_pcsrc_low":{"segs":["84.0","84.1","85.0","136.0","137.0","226.0","b.1"],"pts":[[2561.5,170.5],[2610.5,170.5],[2610.5,57.5],[158.5,57.5],[158.5,638.5],[209.5,638.5],[209.5,933.4]]},"m_addr":{"segs":["14.2","14.3"],"pts":[[2682,1024.5],[2876.4,1024.5]]},"m_alu_w":{"segs":["13.0","14.2","164.0"],"pts":[[2682,1024.5],[2715.5,1024.5],[2715.5,1408.5],[3167,1408.5]]},"m_fwd_ae":{"segs":["14.2","128.0","128.1","142.0","164.0","164.1","165.0","165.1"],"pts":[[2682,1024.5],[2715.5,1024.5],[2715.5,1560.5],[1944.5,1560.5],[1944.5,994.5],[2078.8,994.5]]},"m_fwd_be":{"segs":["14.2","128.0","128.1","148.0","164.0","164.1","165.1"],"pts":[[2682,1024.5],[2715.5,1024.5],[2715.5,1560.5],[1944.5,1560.5],[1944.5,1174.5],[1991.2,1174.5]]},"m_wd":{"segs":["134.2"],"pts":[[2682,1278.5],[2784.2,1278.5]]},"m_dmwd":{"segs":["133.0"],"pts":[[2846.5,1307.5],[2879.2,1307.5]]},"m_rdata":{"segs":["24.0"],"pts":[[3111.5,1021.5],[3167,1021.5]]},"m_rd":{"segs":["197.4"],"pts":[[2682,1447.5],[3167,1447.5]]},"m_regwrite":{"segs":["189.4"],"pts":[[2682,311.5],[3167,311.5]]},"m_memtoreg":{"segs":["188.4"],"pts":[[2682,372.5],[3167,372.5]]},"m_memwrite":{"segs":["185.0","186.4","186.5"],"pts":[[2682,435.5],[2998.5,435.5],[2998.5,961.2]]},"w_rdata":{"segs":["12.0","23.0","24.2"],"pts":[[3221,1021.5],[3274.5,1021.5],[3274.5,1330.5],[3325.8,1330.5]]},"w_alu":{"segs":["13.2"],"pts":[[3221,1408.5],[3329.1,1408.5]]},"w_memtoreg":{"segs":["187.0","188.6"],"pts":[[3221,372.5],[3362.5,372.5],[3362.5,1303]]},"w_result":{"segs":["11.0","11.1","22.0"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5]]},"w_rf":{"segs":["11.0","11.1","22.0","29.0","30.0","30.1","100.0","100.1","100.2","100.3"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[1164.5,1650.5],[1164.5,1199.5],[1213.1,1199.5]]},"w_fwd_1d":{"segs":["11.0","11.1","22.0","100.1","100.2","100.3","154.0","171.0","171.1"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[1613.5,1650.5],[1613.5,1040.5],[1649,1040.5]]},"w_fwd_2d":{"segs":["11.0","11.1","22.0","100.1","100.2","100.3","161.0","171.1"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[1613.5,1650.5],[1613.5,1222.5],[1647.5,1222.5]]},"w_fwd_ae":{"segs":["11.0","11.1","22.0","100.2","100.3","166.1","166.2","167.0"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[1905.5,1650.5],[1905.5,947.5],[2078.6,947.5]]},"w_fwd_be":{"segs":["11.0","11.1","22.0","100.2","100.3","166.2","168.0"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[1905.5,1650.5],[1905.5,1129.5],[1992.7,1129.5]]},"w_fwd_m":{"segs":["11.0","11.1","22.0","100.3","135.0","163.0"],"pts":[[3393.5,1360.5],[3439.5,1360.5],[3439.5,1650.5],[2747.5,1650.5],[2747.5,1341.5],[2786.7,1341.5]]},"w_rd":{"segs":["195.0","196.0","197.6","198.1","200.0"],"pts":[[3221,1447.5],[3250.5,1447.5],[3250.5,1704.5],[1124.5,1704.5],[1124.5,1142.5],[1209.7,1142.5]]},"w_regwrite":{"segs":["189.6","189.7","190.0","191.0","192.0","193.0","194.0","194.1"],"pts":[[3221,311.5],[3364.5,311.5],[3364.5,4.5],[1156.5,4.5],[1156.5,730.5],[1428.5,730.5],[1428.5,831.7]]},"h_stallf":{"segs":["264.0"],"pts":[[503.5,1948.4],[503.5,1013.5]]},"h_stalld":{"segs":["263.0"],"pts":[[927.5,1945.8],[927.5,1522.5]]},"h_flushd":{"segs":["262.0"],"pts":[[956.5,1949.6],[956.5,1513.5]]},"h_flushe":{"segs":["261.0"],"pts":[[1797.5,1947.6],[1797.5,1511.5]]},"h_fwd_1d":{"segs":["155.0","256.0","257.0"],"pts":[[1730.5,1951.1],[1730.5,1081.5],[1683.5,1081.5],[1683.5,1051.5]]},"h_fwd_2d":{"segs":["255.0"],"pts":[[1678.5,1950],[1678.5,1233.5]]},"h_fwd_ae":{"segs":["259.0"],"pts":[[2113.5,1946.8],[2113.5,1002.5]]},"h_fwd_be":{"segs":["258.0"],"pts":[[2028.5,1950.5],[2028.5,1185.5]]},"h_fwd_m":{"segs":["260.0"],"pts":[[2820.5,1953.7],[2820.5,1361.5]]},"e_srca_alu":{"segs":["x.2"],"pts":[[2365,946.5],[2384.6,946.5]]},"e_zero":{"segs":["x.3"],"pts":[[2280,899.5],[2300,899.5]]},"e_pce_a":{"segs":["201.4","209.0","x.4","x.5","x.6"],"pts":[[1823,1496.5],[1837.5,1496.5],[1837.5,1525],[2205,1525],[2205,994.5],[2300,994.5]]},"e_rd1_pc":{"segs":["x.0","x.17","x.18","x.19","x.20"],"pts":[[2143.5,946.5],[2155,946.5],[2155,1740],[72,1740],[72,1030],[169.5,1030]]},"d_alusrca":{"segs":["x.7"],"pts":[[1454.5,573.5],[1768,573.5]]},"e_alusrca":{"segs":["x.9","x.10"],"pts":[[1823,573.5],[2332.5,573.5],[2332.5,883.6]]},"e_four":{"segs":["x.24"],"pts":[[2281,1175.5],[2300.5,1175.5]]},"e_nextpc":{"segs":["b.2","b.3"],"pts":[[339.5,901.5],[398,901.5]]},"e_nextpc_bp":{"segs":["b.2","b.5","b.6","b.7"],"pts":[[339.5,901.5],[362,901.5],[362,1455],[640,1455],[640,1435]]},"bp_pred":{"segs":["b.8","b.9","b.10"],"pts":[[575,1305],[380,1305],[380,945],[398,945]]},"bp_miss":{"segs":["b.11","b.12"],"pts":[[575,1250],[415.5,1250],[415.5,970]]},"bp_pcf":{"segs":["2.0","106.0","b.13"],"pts":[[541.5,903.5],[554.5,903.5],[554.5,1390],[575,1390]]},"bp_pcsrc":{"segs":["84.1","136.0","137.0","b.14","b.15","b.16"],"pts":[[2561.5,170.5],[2610.5,170.5],[2610.5,57.5],[605,57.5],[605,1195],[800,1195],[800,1215]]},"bp_pce":{"segs":["201.4","207.1","209.0","209.1","b.17"],"pts":[[1823,1496.5],[1837.5,1496.5],[1837.5,1551.5],[760,1551.5],[760,1435]]}},"muxes":{"pcTop":{"e":"16","ins":{"0":[124.5,762.5],"1":[124.5,835.5]},"out":[189.5,797.5]},"fwd1D":{"e":"149","ins":{"0":[1648.5,946.5],"1":[1648.5,1040.5]},"out":[1713.5,992.5]},"fwd2D":{"e":"156","ins":{"0":[1648.5,1128.5],"1":[1648.5,1222.5]},"out":[1713.5,1175.5]},"fwdAE":{"e":"139","ins":{"00":[2076.5,899.5],"01":[2076.5,947.5],"10":[2076.5,994.5]},"out":[2141.5,946.5]},"fwdBE":{"e":"143","ins":{"00":[1992.5,1080.5],"01":[1992.5,1129.5],"10":[1992.5,1174.5]},"out":[2057.5,1128.5]},"fwdM":{"e":"130","ins":{"0":[2784.5,1278.5],"1":[2784.5,1341.5]},"out":[2848.5,1307.5]},"result":{"e":"8","ins":{"1":[3327.5,1330.5],"0":[3327.5,1408.5]},"out":[3392.5,1360.5]},"pcLow":{"e":"muxPC","ins":{"0":[169.5,957],"1":[169.5,1030]},"out":[234.5,998.5]},"aluSrcA":{"e":"muxA","ins":{"01":[2300,899.5],"x0":[2300,946.5],"11":[2300,994.5]},"out":[2365,946.5]},"aluSrcB":{"e":"119","ins":{"x0":[2300.5,1128.5],"01":[2300.5,1175.5],"11":[2300.5,1223.5]},"out":[2365.5,1175.5]},"pcM":{"e":"muxM","ins":{"1":[398,901.5],"0":[398,945]},"out":[433,922.5]}},"blocks":{"pc":"1","im":"0","rf":"4","decoder":"86","extend":"26","alu":"55","pcLogic":"82","dm":"7","regD":"223","regE":"224","regM":"225","regW":"217","hazard":"242","adder":"41","bp":"bp"}}};
-export const PDP_COLOUR: Record<string, string> = { F: '#209fb5', D: '#40a02b', E: '#fe640b', M: '#8839ef', W: '#d20f39', H: '#1e66f5' };
 export const PDP_STAGE_NAMES: Record<string, string> = { F: 'Fetch', D: 'Decode', E: 'Execute', M: 'Memory', W: 'Writeback' };
 export const PDP_FWD_FROM: Record<string, string> = { '00': 'E', '01': 'W', '10': 'M' };
 
-// A pipelined drawing (tools/pdp_build.py writes PDP_DRAW): its wires, its
-// muxes (shape, inputs by select value, output) and its blocks.
+// Route tables for the pipelined SVG assets: wires, muxes (shape, inputs by
+// select value, output) and blocks. Segment and block IDs must match the SVGs.
 export interface PdpTable {
   width: number; routes: Record<string, DpWire>;
   muxes: Record<string, { e: string; ins: Record<string, number[]>; out: number[] }>;
@@ -1642,7 +1624,7 @@ export let floatStepsWanted = false;
 export function floatOnDpTab() {
   return ui.engine !== 'hdl' && pageMode.dpInPanel &&
     !!(panelDock.datapath && panelDock.datapath.visible) &&
-    typeof mobileTab !== 'undefined' && mobileTab === 'datapath';
+    true && mobileTab === 'datapath';
 }
 export function floatStepsMode() {
   if (ui.engine === 'hdl') return 'tb';
@@ -1760,6 +1742,11 @@ export function onDpResizeReset() {
 export function dpDockMounted() {
   dpClockInit();
   const bpBlock = document.querySelector('#dpPipeBpSvg [data-e="bp"]');
+  if (bpBlock) {
+    bpBlock.setAttribute('role', 'button');
+    bpBlock.setAttribute('tabindex', '0');
+    bpBlock.setAttribute('aria-label', 'Open the branch predictor diagram');
+  }
   if (bpBlock && !bpBlock.querySelector('title')) {
     const tip = document.createElementNS('http://www.w3.org/2000/svg', 'title');
     tip.textContent = 'What is inside the Branch Predictor';
@@ -1774,6 +1761,13 @@ export function dpDockMounted() {
 // A click on the Branch Predictor opens the drawing of what is inside it.
 export function onDpBodyClick(e: MouseEvent) {
   if (targetEl(e)?.closest('#dpPipeBpSvg [data-e="bp"]')) openBpFigure();
+}
+
+export function onDpBodyKey(e: KeyboardEvent) {
+  if (e.repeat || (e.key !== 'Enter' && e.key !== ' ')) return;
+  if (!targetEl(e)?.closest('#dpPipeBpSvg [data-e="bp"]')) return;
+  e.preventDefault();
+  openBpFigure();
 }
 
 export function initDatapath() {
@@ -1812,63 +1806,4 @@ export function dpOnModeChange() {
   dpClear();
   dpSync(true);
   dpPlaceEncoding();
-}
-
-// ---- Boot and window hooks -------------------------------------------
-// Starts the page once window.CM6 exists. ui/cm6-loader.ts loads it from
-// the CDN, with a local fallback, and the import is asynchronous, so this
-// polls for it.
-export function bootSimulator() {
-  if (!window.CM6) {
-    setTimeout(bootSimulator, 20);
-    return;
-  }
-  updateExampleSelectorOptions();
-  // Sets the Peripherals panel's sections to their first fold state and
-  // draws it, whether or not its tab is open.
-  initPeripherals();
-  // Before the first assembly, which the saved memory layout governs.
-  restoreSettings();
-  startExampleSources();
-  initCodeMirrorEditor();
-  // Auto-assemble the initial example so Run / Step are active on first load
-  if (editorState.language === 'asm' && editor.value.trim()) {
-    try { assembleOnly(); } catch (e) { }
-  }
-  updateToolbarButtonStates();
-  hdlInitSources();
-  initDatapath();
-  countVisit();
-  // Marks the point after which the waveform and datapath state is safe to
-  // touch: the panel relayout in ui/panels.ts and ui/examples-language.ts
-  // can run while the script is still loading, before the declarations in
-  // ui/waveform.ts and this file have been reached.
-  document.body.dataset.booted = '1';
-}
-
-// Run once the page has loaded every module (main.ts), in page order.
-export function onDatapathLoad() {
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', bootSimulator);
-  } else {
-    bootSimulator();
-  }
-  // Hooks for the test suites, which read the page's state from Node.
-  Object.assign(window, {
-    getLanguageMode: () => editorState.language,
-    getPcToCLineMap: () => cProgram.pcToLine,
-    getCLineToPcsMap: () => cProgram.lineToPcs,
-    getRegs: () => cpu.regs,
-    getPc: () => cpu.pc,
-    getMachineCode: () => program.machineCode,
-    getBreakpoints: () => run.breakpoints,
-    getCurrentExecLine: () => run.currentLine,
-    getExecHistory: () => stepHistory.entries,
-    getOledBuffer: () => oled.pages[oled.front],
-    getHeldAxisKeys: () => heldAxisKeys,
-    getCFunctionLocals: () => cProgram.functionLocals,
-    getMemViewMode: () => memViewMode,
-    getDisasmViewMode: () => ui.disasmView,
-  });
-  Object.defineProperty(window, 'runTimerId', { get: () => run.timerId, configurable: true });
 }

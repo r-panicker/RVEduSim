@@ -1,12 +1,11 @@
+import { viewEffects } from './view-effects';
 // Assemble, Step, Back, Run, Pause and Reset for the JS engine, and the
 // toolbar buttons' states.
 
 import { assemble } from '../asm/assembler';
-import { cancelCCompilation, compileAndAssembleC, countInstructions } from '../c/compile';
 import { hdlChunkedStop, hdlStepBack, hdlStepOnce, hdlStopPlay, runHdlSimulation } from '../hdl/chunked';
 import { hdlLiveStop } from '../hdl/live';
 import { hdlDiscardTrace } from '../hdl/run';
-import { hdlUpdateToolbar } from '../hdl/shared-ui';
 import { hdlActivity } from '../hdl/state';
 import { RT_FOLLOW_HZ, cpuHz } from '../machine/clock';
 import { fetchInstruction } from '../machine/execute';
@@ -17,18 +16,22 @@ import { capturePeriphState, restorePeriphState } from '../machine/peripherals';
 import { pipeDone, pipeEvents, pipeRestore, pipeSnapshot, pipeStatementStep, pipeStep, pipeline, type Signals } from '../machine/pipeline';
 import { initializeState, loadProgram } from '../machine/reset';
 import { accel, board, clock, cpu, layout, oled, program, run, stepHistory, uart, ui, type MachineLine } from '../machine/state';
-import { dpOnStateChange, updateFloatSteps } from './datapath';
+import { cancelCCompilation, compileAndAssembleC, countInstructions } from './c-compiler';
+import { hdlUpdateToolbar } from './hdl-toolbar';
+
+import { errorMessage } from '../errors';
+import { clearLog, log, setStatus } from './console';
 import { updateDisassembly } from './disassembly';
-import { clearLog, editor, editorHistory, log, setStatus } from './editor';
+import { refreshDownloadMenu } from './downloads';
+import { editor, editorCommands } from './editor-document';
 import { editorState } from './editor-state';
-import { executeOne, hideExecMarker, highlightCurrentLine, highlightFirstLine, prepareAssembly, refreshDownloadMenu, sourceLineForPc, updateStats } from './execution';
+import { executeOne, hideExecMarker, highlightCurrentLine, highlightFirstLine, prepareAssembly, sourceLineForPc } from './execution';
 import { updateMemSubTabs, updateMemoryView } from './memory-register-views';
-import { updateRegisters } from './panels';
 import { clearOledDisplay, resetPeriphFoldState, setUartStatusNote, updateOledCanvas, updatePeripherals } from './peripherals';
-import { byId } from './dom';
+import { updateRegisters } from './registers';
+import { updateStats } from './stats';
 import { redrawToolbar, toolbar } from './toolbar-state';
 import { batchViews, redraw } from './views.svelte';
-import { errorMessage } from '../errors';
 
 export function assembleOnly() { return batchViews(assembleOnlyNow); }
 function assembleOnlyNow() {
@@ -40,7 +43,7 @@ function assembleOnlyNow() {
   const mc = prepareAssembly();
   if (!mc) {
     program.assembled = false;
-    if (typeof updateToolbarButtonStates === 'function') updateToolbarButtonStates();
+    updateToolbarButtonStates();
     return;
   }
   editorState.lastAssembledCode = editor.value;
@@ -61,7 +64,7 @@ function assembleOnlyNow() {
   } else {
     setStatus(`Assembled ${nInstr} instructions. Ready to run.`, 'success');
   }
-  if (typeof updateToolbarButtonStates === 'function') updateToolbarButtonStates();
+  updateToolbarButtonStates();
   return mc;
 }
 
@@ -208,7 +211,6 @@ function stepBackNow() {
   updateToolbarButtonStates();
 }
 
-
 export function updateToolbarButtonStates() {
   refreshDownloadMenu();
   const source = editor.value;   // the whole document, so read it once
@@ -226,8 +228,8 @@ export function updateToolbarButtonStates() {
   };
 
   // 2. Undo / Redo
-  const canUndo = !!(editorHistory && editorHistory.currentIndex > 0);
-  const canRedo = !!(editorHistory && editorHistory.currentIndex < editorHistory.history.length - 1);
+  const canUndo = editorCommands.canUndo;
+  const canRedo = editorCommands.canRedo;
   toolbar.undo = { on: canUndo, title: canUndo ? 'Undo last edit (Ctrl+Z)' : 'Nothing to undo' };
   toolbar.redo = { on: canRedo, title: canRedo ? 'Redo last undone edit (Ctrl+Y)' : 'Nothing to redo' };
 
@@ -271,13 +273,9 @@ export function updateToolbarButtonStates() {
   // 7. Find & Replace: its buttons follow whether there are matches
   redraw('find');
 
-  if (typeof updateFloatSteps === 'function') updateFloatSteps();
   hdlUpdateToolbar();
-  dpOnStateChange();
-}
-
-export function updateRunButtonState() {
-  updateToolbarButtonStates();
+  viewEffects.updateFloatSteps();
+  viewEffects.dpOnStateChange();
 }
 
 export function runProgram() {
@@ -500,10 +498,6 @@ function toggleRunPauseNow() {
     }
     runProgram();
   }
-}
-
-export function togglePause() {
-  toggleRunPause();
 }
 
 export function resetAll() { return batchViews(resetAllNow); }

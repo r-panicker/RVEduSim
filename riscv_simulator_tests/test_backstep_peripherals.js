@@ -23,7 +23,7 @@ const dom = new JSDOM(htmlContent, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true;
+    window.__RVSIM_EXTERNAL_CM6 = true;
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -52,48 +52,36 @@ function check(name, ok) {
 const ev = (src) => win.eval(src);
 
 function assembleSrc(src) {
-  win.setLanguageMode('asm');
-  win.editor.value = src;
-  win.assembleOnly();
+  win.rvsimTest.setLanguageMode('asm');
+  win.rvsimTest.editor.value = src;
+  win.rvsimTest.assembleOnly();
 }
 
 // Counting steps would depend on how many instructions each `li` expands to,
 // so the tests land on an instruction by address instead.
-const addrOf = (re) => ev(`(() => { const m = program.machineCode.find(m => ${re}.test(m.text));
-  return m ? m.address : -1; })()`);
+const addrOf = (re) => ev("(() => { const m = window.rvsimTest.program.machineCode.find(m => " + (re) + ".test(m.text));\n  return m ? m.address : -1; })()");
 
 function stepTo(re, max = 80) {
   const target = addrOf(re);
   let n = 0;
-  while (ev('cpu.pc') !== target && n++ < max) win.stepOnce();
-  return ev('cpu.pc') === target;
+  while (ev("window.rvsimTest.cpu.pc") !== target && n++ < max) win.rvsimTest.stepOnce();
+  return ev("window.rvsimTest.cpu.pc") === target;
 }
 
 function backTo(re, max = 80) {
   const target = addrOf(re);
   let n = 0;
-  while (ev('cpu.pc') !== target && n++ < max) win.stepBack();
-  return ev('cpu.pc') === target;
+  while (ev("window.rvsimTest.cpu.pc") !== target && n++ < max) win.rvsimTest.stepBack();
+  return ev("window.rvsimTest.cpu.pc") === target;
 }
 
 // The panel state a step can move, as one comparable string.
 function periphSnapshot() {
-  return ev(`JSON.stringify({
-    led: board.leds, sevseg: board.sevseg,
-    col: oled.col, row: oled.row, ctrl: oled.ctrl, data: oled.data,
-    advCol: oled.advCol, advRow: oled.advRow,
-    front: oled.front, back: oled.back, unpolled: oled.swapUnpolled,
-    pending: uart.pending.slice(), rxByte: uart.rxByte, rxFull: uart.rxFull,
-    dropped: uart.rxDroppedTotal, nextDeliv: uart.nextDeliveryInstr,
-    tx: uart.txText, txBytes: uart.txBytes.length,
-    pixels: [oled.pages[0][0], oled.pages[0][1], oled.pages[0][2],
-             oled.pages[1][0], oled.pages[1][1], oled.pages[1][2]]
-  })`);
+  return ev("JSON.stringify({\n    led: window.rvsimTest.board.leds, sevseg: window.rvsimTest.board.sevseg,\n    col: window.rvsimTest.oled.col, row: window.rvsimTest.oled.row, ctrl: window.rvsimTest.oled.ctrl, data: window.rvsimTest.oled.data,\n    advCol: window.rvsimTest.oled.advCol, advRow: window.rvsimTest.oled.advRow,\n    front: window.rvsimTest.oled.front, back: window.rvsimTest.oled.back, unpolled: window.rvsimTest.oled.swapUnpolled,\n    pending: window.rvsimTest.uart.pending.slice(), rxByte: window.rvsimTest.uart.rxByte, rxFull: window.rvsimTest.uart.rxFull,\n    dropped: window.rvsimTest.uart.rxDroppedTotal, nextDeliv: window.rvsimTest.uart.nextDeliveryInstr,\n    tx: window.rvsimTest.uart.txText, txBytes: window.rvsimTest.uart.txBytes.length,\n    pixels: [window.rvsimTest.oled.pages[0][0], window.rvsimTest.oled.pages[0][1], window.rvsimTest.oled.pages[0][2],\n             window.rvsimTest.oled.pages[1][0], window.rvsimTest.oled.pages[1][1], window.rvsimTest.oled.pages[1][2]]\n  })");
 }
 
 const pixelAt = (page, col, row) =>
-  ev(`(() => { const b = oled.pages[${page}], i = (${row} * 96 + ${col}) * 4;
-      return [b[i], b[i + 1], b[i + 2]].join(','); })()`);
+  ev("(() => { const b = window.rvsimTest.oled.pages[" + (page) + "], i = (" + (row) + " * 96 + " + (col) + ") * 4;\n      return [b[i], b[i + 1], b[i + 2]].join(','); })()");
 
 setTimeout(() => {
   try {
@@ -112,17 +100,17 @@ main:
     nop
 `;
     assembleSrc(SIMPLE);
-    stepTo(/sw\s+a2/); win.stepOnce();
+    stepTo(/sw\s+a2/); win.rvsimTest.stepOnce();
     check('LED, 7-seg and the terminal all took the writes',
-      ev('board.leds') === 0xAA && ev('board.sevseg') === '12345678' && ev('uart.txText') === 'A');
+      ev("window.rvsimTest.board.leds") === 0xAA && ev("window.rvsimTest.board.sevseg") === '12345678' && ev("window.rvsimTest.uart.txText") === 'A');
 
-    win.stepBack();
-    check('back over the UART write un-prints the character', ev('uart.txText') === '');
-    check('and drops the raw byte with it', ev('uart.txBytes.length') === 0);
+    win.rvsimTest.stepBack();
+    check('back over the UART write un-prints the character', ev("window.rvsimTest.uart.txText") === '');
+    check('and drops the raw byte with it', ev("window.rvsimTest.uart.txBytes.length") === 0);
     backTo(/sw\s+a1/);
-    check('back over the 7-segment write restores it', ev('board.sevseg') === '00000000');
+    check('back over the 7-segment write restores it', ev("window.rvsimTest.board.sevseg") === '00000000');
     backTo(/sw\s+a0/);
-    check('back over the LED write restores it', ev('board.leds') === 0);
+    check('back over the LED write restores it', ev("window.rvsimTest.board.leds") === 0);
 
     // ---------------------------------------------------------------
     console.log('\n[2] OLED registers and a painted pixel');
@@ -141,21 +129,21 @@ main:
     nop
 `;
     assembleSrc(PIXEL);
-    stepTo(/sw\s+t4/); win.stepOnce();
-    const painted = pixelAt(ev('oled.back'), 7, 3);
+    stepTo(/sw\s+t4/); win.rvsimTest.stepOnce();
+    const painted = pixelAt(ev("window.rvsimTest.oled.back"), 7, 3);
     check('the pixel landed', painted !== '0,0,0');
     check('and the registers hold what was written',
-      ev('oled.col') === 7 && ev('oled.row') === 3 && ev('oled.ctrl') === 0x20);
+      ev("window.rvsimTest.oled.col") === 7 && ev("window.rvsimTest.oled.row") === 3 && ev("window.rvsimTest.oled.ctrl") === 0x20);
 
-    win.stepBack();
+    win.rvsimTest.stepBack();
     check('back over the data write unpaints the pixel',
-      pixelAt(ev('oled.back'), 7, 3) === '0,0,0');
+      pixelAt(ev("window.rvsimTest.oled.back"), 7, 3) === '0,0,0');
     backTo(/sw\s+t3/);
-    check('back over the row write restores OLED_ROW', ev('oled.row') === 0);
+    check('back over the row write restores OLED_ROW', ev("window.rvsimTest.oled.row") === 0);
     backTo(/sw\s+t2/);
-    check('back over the column write restores OLED_COL', ev('oled.col') === 0);
+    check('back over the column write restores OLED_COL', ev("window.rvsimTest.oled.col") === 0);
     backTo(/sw\s+t1/);
-    check('back over the control write restores OLED_CTRL', ev('oled.ctrl') === 0);
+    check('back over the control write restores OLED_CTRL', ev("window.rvsimTest.oled.ctrl") === 0);
 
     // ---------------------------------------------------------------
     console.log('\n[3] A present, which copies a whole page');
@@ -166,19 +154,19 @@ main:
     nop
 `);
     assembleSrc(PRESENT);
-    stepTo(/sw\s+t6/); win.stepOnce();
-    check('the present split the pages', ev('oled.front') !== ev('oled.back'));
-    const afterSecond = pixelAt(ev('oled.back'), 7, 3);
+    stepTo(/sw\s+t6/); win.rvsimTest.stepOnce();
+    check('the present split the pages', ev("window.rvsimTest.oled.front") !== ev("window.rvsimTest.oled.back"));
+    const afterSecond = pixelAt(ev("window.rvsimTest.oled.back"), 7, 3);
     check('and the second colour is in the back page', afterSecond !== painted);
 
-    win.stepBack();
+    win.rvsimTest.stepBack();
     check('back over the second paint restores the presented colour',
-      pixelAt(ev('oled.back'), 7, 3) === painted);
+      pixelAt(ev("window.rvsimTest.oled.back"), 7, 3) === painted);
     backTo(/sw\s+t5/);
     check('back over the present puts both page pointers back',
-      ev('oled.front') === ev('oled.back') && ev('oled.front') === 0);
+      ev("window.rvsimTest.oled.front") === ev("window.rvsimTest.oled.back") && ev("window.rvsimTest.oled.front") === 0);
     check('and leaves the pixel drawn before it alone',
-      pixelAt(ev('oled.back'), 7, 3) === painted);
+      pixelAt(ev("window.rvsimTest.oled.back"), 7, 3) === painted);
     check('with the page the copy overwrote blank again',
       pixelAt(1, 7, 3) === '0,0,0');
 
@@ -195,62 +183,54 @@ wait:
     nop
 `;
     assembleSrc(POLL);
-    win.stepOnce();
-    ev('uart.pending = [0x41, 0x42]; uart.sendTotal = 2; uart.nextDeliveryInstr = cpu.instructionCount;');
-    win.stepOnce();
+    win.rvsimTest.stepOnce();
+    ev("window.rvsimTest.uart.pending = [0x41, 0x42]; window.rvsimTest.uart.sendTotal = 2; window.rvsimTest.uart.nextDeliveryInstr = window.rvsimTest.cpu.instructionCount;");
+    win.rvsimTest.stepOnce();
     check('one byte is handed over, the other still queued',
-      ev('uart.rxFull') === true && ev('uart.rxByte') === 0x41 && ev('uart.pending.length') === 1);
+      ev("window.rvsimTest.uart.rxFull") === true && ev("window.rvsimTest.uart.rxByte") === 0x41 && ev("window.rvsimTest.uart.pending.length") === 1);
 
-    win.stepBack();
-    check('back-step un-delivers it', ev('uart.rxFull') === false);
+    win.rvsimTest.stepBack();
+    check('back-step un-delivers it', ev("window.rvsimTest.uart.rxFull") === false);
     check('and puts it back at the head of the queue',
-      ev('JSON.stringify(uart.pending)') === '[65,66]');
+      ev("JSON.stringify(window.rvsimTest.uart.pending)") === '[65,66]');
 
     // Re-stepping must deliver the same byte, not the next one; otherwise the
     // receive path falls out of step with instructionCount.
-    win.stepOnce();
+    win.rvsimTest.stepOnce();
     check('stepping forward again delivers the same byte, losing nothing',
-      ev('uart.rxByte') === 0x41 && ev('uart.pending.length') === 1);
+      ev("window.rvsimTest.uart.rxByte") === 0x41 && ev("window.rvsimTest.uart.pending.length") === 1);
 
     // ---------------------------------------------------------------
     console.log('\n[5] Receive: the load that consumes the held byte');
     check('reached the consuming load', stepTo(/lw\s+t2/));
-    const heldBefore = ev('uart.rxByte');
-    check('with a byte held', ev('uart.rxFull') === true);
-    win.stepOnce();
+    const heldBefore = ev("window.rvsimTest.uart.rxByte");
+    check('with a byte held', ev("window.rvsimTest.uart.rxFull") === true);
+    win.rvsimTest.stepOnce();
     check('the load takes it and clears UART_RX_VALID',
-      ev('uart.rxFull') === false && (ev('cpu.regs[7]') & 0xFF) === heldBefore);
-    win.stepBack();
-    check('back-step hands it back', ev('uart.rxFull') === true && ev('uart.rxByte') === heldBefore);
+      ev("window.rvsimTest.uart.rxFull") === false && (ev("window.rvsimTest.cpu.regs[7]") & 0xFF) === heldBefore);
+    win.rvsimTest.stepBack();
+    check('back-step hands it back', ev("window.rvsimTest.uart.rxFull") === true && ev("window.rvsimTest.uart.rxByte") === heldBefore);
 
     // ---------------------------------------------------------------
     console.log('\n[6] Step back then forward is a no-op, peripherals included');
     assembleSrc(PRESENT);
     stepTo(/sw\s+t3/);
-    ev('uart.pending = [0x39]; uart.nextDeliveryInstr = cpu.instructionCount;');
-    win.stepOnce(); win.stepOnce();
+    ev("window.rvsimTest.uart.pending = [0x39]; window.rvsimTest.uart.nextDeliveryInstr = window.rvsimTest.cpu.instructionCount;");
+    win.rvsimTest.stepOnce(); win.rvsimTest.stepOnce();
     const before = periphSnapshot();
-    const pcBefore = ev('cpu.pc');
-    win.stepBack(); win.stepBack();
+    const pcBefore = ev("window.rvsimTest.cpu.pc");
+    win.rvsimTest.stepBack(); win.rvsimTest.stepBack();
     check('two back-steps move the state', periphSnapshot() !== before);
-    win.stepOnce(); win.stepOnce();
+    win.rvsimTest.stepOnce(); win.rvsimTest.stepOnce();
     check('and two forward steps put it back exactly', periphSnapshot() === before);
-    check('with the PC where it was', ev('cpu.pc') === pcBefore);
+    check('with the PC where it was', ev("window.rvsimTest.cpu.pc") === pcBefore);
 
     // ---------------------------------------------------------------
     console.log('\n[7] The history entry carries what the restore needs');
     check('a step records its peripheral snapshot and page journal',
-      ev('stepHistory.entries.length > 0 && !!stepHistory.entries[stepHistory.entries.length - 1].periph && ' +
-         'Array.isArray(stepHistory.entries[stepHistory.entries.length - 1].pixels)'));
+      ev("window.rvsimTest.stepHistory.entries.length > 0 && !!window.rvsimTest.stepHistory.entries[window.rvsimTest.stepHistory.entries.length - 1].periph && Array.isArray(window.rvsimTest.stepHistory.entries[window.rvsimTest.stepHistory.entries.length - 1].pixels)"));
     check('and a step that paints records the pixel it overwrote',
-      ev(`(() => {
-        setLanguageMode('asm'); editor.value = ${JSON.stringify(PIXEL)}; assembleOnly();
-        const target = program.machineCode.find(m => /sw\\s+t4/.test(m.text)).address;
-        let n = 0;
-        while (cpu.pc !== target && n++ < 80) stepOnce();
-        stepOnce();
-        return stepHistory.entries[stepHistory.entries.length - 1].pixels.length === 1;
-      })()`));
+      ev("(() => {\n        window.rvsimTest.setLanguageMode('asm'); window.rvsimTest.editor.value = " + (JSON.stringify(PIXEL)) + "; window.rvsimTest.assembleOnly();\n        const target = window.rvsimTest.program.machineCode.find(m => /sw\\s+t4/.test(m.text)).address;\n        let n = 0;\n        while (window.rvsimTest.cpu.pc !== target && n++ < 80) window.rvsimTest.stepOnce();\n        window.rvsimTest.stepOnce();\n        return window.rvsimTest.stepHistory.entries[window.rvsimTest.stepHistory.entries.length - 1].pixels.length === 1;\n      })()"));
 
     console.log('\n===========================================================');
     if (failed) {

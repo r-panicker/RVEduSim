@@ -1,3 +1,4 @@
+import { viewEffects } from './view-effects';
 // The waveform viewer, the HDL downloads (VCD and testbench) and the HDL
 // simulation settings.
 
@@ -7,22 +8,23 @@ import { hdlQueueResim } from '../hdl/inputs';
 import { hdlDiscoverRegBank, hdlMemFiles } from '../hdl/memory-images';
 import { hdlCurrentInputs, hdlDiscardTrace, hdlWithBusy } from '../hdl/run';
 import { hdlCurrentCycle, hdlSeek } from '../hdl/seek';
-import { hdlActivity, hdlBuild, hdlConfig, hdlRec, hdlSources, hdlRecording } from '../hdl/state';
+import { hdlActivity, hdlBuild, hdlConfig, hdlRec, hdlRecording } from '../hdl/state';
 import { hdlPostSynthCheck, loadYosysEngine } from '../hdl/synthesis';
 import { hdlBuildTestbench } from '../hdl/testbench';
 import { hdlFindWrapper } from '../hdl/verilog';
 import { loadProgram } from '../machine/reset';
 import { program, ui } from '../machine/state';
-import { updateDatapathPanelAvailability, updateVizButton } from './datapath';
-import { setStatus } from './editor';
-import { updateWaveformPanelAvailability } from './examples-language';
-import { downloadTextFile, setSettingsRegFound } from './execution';
-import { escapeHtml, mobileMode, panelDock, setMobileTab, setPanelVisible } from './panels';
-import { updateToolbarButtonStates } from './run-control';
-import { byId, targetEl } from './dom';
-import { redraw } from './views.svelte';
-import { pageMode, setPageMode } from './page-layout';
+
+import { setStatus } from './console';
+import { downloadTextFile } from './download-file';
+import { mobileMode, panelDock, setMobileTab, setPanelVisible } from './panels';
+import { setSettingsRegFound } from './settings-state';
+import { updateWaveformPanelAvailability } from './strip-layout';
+
 import { errorMessage } from '../errors';
+import { byId, targetEl } from './dom';
+import { pageMode, setPageMode } from './page-layout';
+import { redraw } from './views.svelte';
 
 export function hdlDownloadVcd() {
   if (!hdlBuild.lastVcd) return;
@@ -388,7 +390,7 @@ export function applyWaveOpen() {
   const on = waveOpen && ui.engine === 'hdl';
   setPageMode({ waveOpen: on });
   if (waveView.foldTitle !== 'Hide the waveform') { waveView = { ...waveView, foldTitle: 'Hide the waveform' }; redraw('waveform'); }
-  if (typeof updateVizButton === 'function') updateVizButton();
+  viewEffects.updateVizButton();
   waveApplyDockSize();
   // As a panel it is shown by its tab, not by folding.
   if (on || waveInPanel()) updateWaveView();
@@ -429,8 +431,8 @@ export function waveRevealForRun() {
 
 // The button belongs to HDL mode, the way Locals belongs to C mode.
 export function updateWaveAvailability() {
-  if (typeof updateWaveformPanelAvailability === 'function') updateWaveformPanelAvailability();
-  if (document.body.dataset.booted) updateDatapathPanelAvailability();
+  updateWaveformPanelAvailability();
+  if (document.body.dataset.booted) viewEffects.updateDatapathPanelAvailability();
   applyWaveOpen();
 }
 
@@ -1052,7 +1054,6 @@ export function setHdlDetail(name: string, quiet: boolean) {
   if (!quiet && said.length) hdlLog('Detail: ' + name[0].toUpperCase() + name.slice(1) + ' - ' + said.join(', ') + '.', 'sys');
 }
 
-
 // Which simulator builds and runs the design. Verilator needs the desktop
 // app; the page shows the same choice in a browser, disabled, so that the
 // two look alike.
@@ -1089,7 +1090,7 @@ export function hdlSimulatorName() {
 export function setHdlTrace(on: boolean) {
   hdlConfig.traceEnabled = !!on;
   hdlDiscardTrace();
-  updateToolbarButtonStates();
+  viewEffects.updateToolbarButtonStates();
   redraw('settings');
 }
 export function setHdlCompare(on: boolean) { hdlConfig.compareEnabled = !!on;   redraw('settings');
@@ -1101,7 +1102,7 @@ export function setHdlSynth(on: boolean) {
   const was = hdlConfig.synthEnabled;
   hdlConfig.synthEnabled = !!on;
   hdlPickCycleBudget();
-  updateToolbarButtonStates();
+  viewEffects.updateToolbarButtonStates();
   redraw('settings');
   if (!hdlConfig.synthEnabled || was) return;
   if (!hdlRec.trace || !hdlBuild.lastRtlOut) {

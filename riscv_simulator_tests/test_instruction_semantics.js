@@ -19,7 +19,7 @@ const dom = new JSDOM(html, {
   runScripts: 'dangerously', resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(w) {
-    w.__CM6_DISABLE_CDN = true;
+    w.__RVSIM_EXTERNAL_CM6 = true;
     w.addEventListener('DOMContentLoaded', () => {
       try { w.eval(CM6); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -263,28 +263,28 @@ setTimeout(() => {
   for (const [name, setup, body, checks] of CASES) {
     const src = buildProgram(setup, body);
     try {
-      win.editor.value = src;
-      win.assembleOnly();
+      win.rvsimTest.editor.value = src;
+      win.rvsimTest.assembleOnly();
 
-      const mc = win.eval('program.machineCode') || [];
+      const mc = win.eval("window.rvsimTest.program.machineCode") || [];
       const errs = mc.filter(m => m.error);
       if (errs.length) {
         failures.push(`${name}: did not assemble — ${errs[0].error}`);
         continue;
       }
-      if (!win.eval('program.assembled')) {
+      if (!win.eval("window.rvsimTest.program.assembled")) {
         failures.push(`${name}: assembleOnly() left the program unassembled`);
         continue;
       }
 
       // Run to the halt loop, or until the step budget is spent.
-      const haltAddr = win.eval('program.labels')['__halt'];
-      const bodyAddr = win.eval('program.labels')['__body'];
+      const haltAddr = win.eval("window.rvsimTest.program.labels")['__halt'];
+      const bodyAddr = win.eval("window.rvsimTest.program.labels")['__body'];
       let steps = 0;
       while (steps < 400) {
-        win.stepOnce();
+        win.rvsimTest.stepOnce();
         steps++;
-        if ((win.eval('cpu.pc') >>> 0) === (haltAddr >>> 0)) break;
+        if ((win.eval("window.rvsimTest.cpu.pc") >>> 0) === (haltAddr >>> 0)) break;
       }
       if (steps >= 400) {
         failures.push(`${name}: never reached the halt loop in 400 steps`);
@@ -294,7 +294,7 @@ setTimeout(() => {
       let ok = true;
       for (const [where, want] of Object.entries(checks)) {
         const expected = want === 'PC_OF_BODY' ? (bodyAddr | 0) : (want | 0);
-        const got = win.cpu.regs[REG_INDEX[where]] | 0;
+        const got = win.rvsimTest.cpu.regs[REG_INDEX[where]] | 0;
         if (got !== expected) {
           failures.push(`${name}: ${where} = ${got} (0x${(got >>> 0).toString(16)}), ` +
                         `expected ${expected} (0x${(expected >>> 0).toString(16)})`);

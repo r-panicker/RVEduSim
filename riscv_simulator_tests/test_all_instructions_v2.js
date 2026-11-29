@@ -11,10 +11,9 @@ const dom = new JSDOM(html, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -37,7 +36,7 @@ const dom = new JSDOM(html, {
   }
 });
 
-const { assemble } = dom.window;
+const { assemble } = dom.window.rvsimTest;
 
 console.log('Testing instruction set assembler coverage...');
 

@@ -1,12 +1,12 @@
 // The Clock setting: CLK_DIV_BITS and Max speed or Real time. Settings
 // shows them, and the frequency, from the clock state.
 
-import { clock, uart } from '../machine/state';
 import { uartCharCycles } from '../machine/clock';
+import { clock, uart } from '../machine/state';
 import { setUartSendMode } from '../machine/uart';
 import { redraw } from './views.svelte';
 
-declare function updateStats(): void;
+import { updateStats } from './stats';
 
 const listeners: Array<() => void> = [];
 

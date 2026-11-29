@@ -52,7 +52,7 @@ function page(storage) {
   const dom = new JSDOM(html, {
     runScripts: 'dangerously', resources: 'usable', url: 'http://localhost:8080/index.html',
     beforeParse(window) {
-      window.__CM6_DISABLE_CDN = true;
+      window.__RVSIM_EXTERNAL_CM6 = true;
       for (const [k, v] of Object.entries(storage || {})) window.localStorage.setItem(k, v);
       window.addEventListener('DOMContentLoaded', () => {
         try { window.eval(CM6); } catch (e) { console.error('CM6 inject failed:', e.message); }
@@ -101,9 +101,9 @@ const file = (rel, text) => ({ name: rel.split('/').pop(), webkitRelativePath: r
   console.log('===========================================================');
   const win = page(), doc = win.document;
   const menu = () => menuOf(doc);
-  const editorText = () => win.editor.value;
+  const editorText = () => win.rvsimTest.editor.value;
   await until(() => doc.body.dataset.booted === '1');
-  await win.exampleIndexReady;
+  await win.rvsimTest.exampleIndexReady;
   await sleep(50);
 
   console.log('\n[1] The default menu');
@@ -118,43 +118,43 @@ const file = (rel, text) => ({ name: rel.split('/').pop(), webkitRelativePath: r
   check('Each index is fetched past the browser\'s cache',
     fetched.some(f => /examples\/index\.txt$/.test(f.url) && f.cache === 'no-cache') &&
     fetched.some(f => f.url === LECTURE_RAW + 'index.txt' && f.cache === 'no-cache'));
-  await win.loadExample('fib');
+  await win.rvsimTest.loadExample('fib');
   check('A site example loads, and the menu shows it', /fibonacci/i.test(editorText()) && doc.getElementById('exampleSelect').value === 'fib');
-  const lectureKey = win.exampleEntries().find(e => e.label === 'Week 6 Sample').key;
-  await win.loadExample(lectureKey);
+  const lectureKey = win.rvsimTest.exampleEntries().find(e => e.label === 'Week 6 Sample').key;
+  await win.rvsimTest.loadExample(lectureKey);
   check('A lecture example loads from its folder (' + lectureKey + ')', /week 6 sample/.test(editorText()) &&
     fetched.some(f => f.url === LECTURE_RAW + 'asm/Week6Sample.asm'));
   const sel = doc.getElementById('exampleSelect');
   sel.value = '__sources';
   sel.dispatchEvent(new win.Event('change', { bubbles: true }));
   check('Choosing Example sources… opens Settings → Examples and keeps the example selected',
-    win.settingsModel.open && win.settingsModel.tab === 'examples' && sel.value === lectureKey);
+    win.rvsimTest.settingsModel.open && win.rvsimTest.settingsModel.tab === 'examples' && sel.value === lectureKey);
   check('Settings lists both web folders, each with its count',
     [...doc.querySelectorAll('#examplesWeb .ex-source')].map(r => r.textContent.replace(/\s+/g, ' ').trim()).join(' | ') ===
       'RVEduSim 11 examples × | LectureExamples 3 examples ×');
-  win.closeSettingsModal();
-  win.setLanguageMode('c');
+  win.rvsimTest.closeSettingsModal();
+  win.rvsimTest.setLanguageMode('c');
   m = menu();
   check('In C mode each section lists its C programs', m['Built in'].length === 1 && m.RVEduSim.length === 5 &&
     JSON.stringify(m.LectureExamples) === '["[no C programs]"]', JSON.stringify(m));
-  win.setLanguageMode('asm');
+  win.rvsimTest.setLanguageMode('asm');
 
   console.log('\n[2] Adding and removing web folders');
-  const url = win.examplesBaseUrl;
+  const url = win.rvsimTest.examplesBaseUrl;
   check('A tree URL is read through raw.githubusercontent.com', url('https://github.com/someone/labs/tree/main/ex') === RAW);
   check('…as is a repository with no branch (HEAD), and a link to index.txt',
     url('https://github.com/a/b') === 'https://raw.githubusercontent.com/a/b/HEAD/' &&
     url('https://github.com/a/b/blob/dev/x/y/index.txt') === 'https://raw.githubusercontent.com/a/b/dev/x/y/');
   check('Any other https folder is taken as it is; text that is not a URL is refused',
     url('https://example.org/ex') === 'https://example.org/ex/' && url('labs folder') === null);
-  win.openSettingsModal('examples');
+  win.rvsimTest.openSettingsModal('examples');
   const add = doc.getElementById('examplesWebAdd'), addBtn = doc.getElementById('examplesWebAddBtn');
   const type = async (text) => { add.value = text; add.dispatchEvent(new win.Event('input', { bubbles: true })); addBtn.click(); await sleep(10); };
   await type('labs folder');
   check('Text that is not a URL is not added, and says so', /not a URL/.test((doc.getElementById('examplesWebAddError') || {}).textContent || '') &&
-    win.exampleSources.web.length === 2);
+    win.rvsimTest.exampleSources.web.length === 2);
   await type('https://github.com/someone/labs/tree/main/ex');
-  await until(() => win.exampleSources.web.length === 3 && win.exampleSources.web[2].state.status === 'ok');
+  await until(() => win.rvsimTest.exampleSources.web.length === 3 && win.rvsimTest.exampleSources.web[2].state.status === 'ok');
   await sleep(20);
   m = menu();
   check('An added folder is a section of its own, named after the folder, with its own DIP to LED',
@@ -162,8 +162,8 @@ const file = (rel, text) => ({ name: rel.split('/').pop(), webkitRelativePath: r
   check('…and the field is cleared for the next', add.value === '' && !doc.getElementById('examplesWebAddError'));
   await type('https://github.com/someone/labs/tree/main/ex/');
   check('The same folder again is refused', /already listed/.test((doc.getElementById('examplesWebAddError') || {}).textContent || ''));
-  const exKey = win.exampleEntries().find(e => e.sourceId === win.exampleSources.web[2].id && e.label === 'DIP to LED (start here)').key;
-  await win.loadExample(exKey);
+  const exKey = win.rvsimTest.exampleEntries().find(e => e.sourceId === win.rvsimTest.exampleSources.web[2].id && e.label === 'DIP to LED (start here)').key;
+  await win.rvsimTest.loadExample(exKey);
   check('Its DIP to LED loads from the folder, not the built-in copy (' + exKey + ')',
     fetched.some(f => f.url === RAW + 'asm/DIP_to_LED.asm') && /DIP/.test(editorText()));
   await sleep(20);
@@ -173,25 +173,25 @@ const file = (rel, text) => ({ name: rel.split('/').pop(), webkitRelativePath: r
                     'https://github.com/someone/labs/tree/main/ex']), JSON.stringify(savedWeb));
 
   await type('https://github.com/someone/missing');
-  await until(() => win.exampleSources.web.length === 4 && win.exampleSources.web[3].state.status === 'error');
+  await until(() => win.rvsimTest.exampleSources.web.length === 4 && win.rvsimTest.exampleSources.web[3].state.status === 'error');
   await sleep(20);
   m = menu();
   check('A folder that cannot be read shows why, as a disabled entry', JSON.stringify(m.missing) === '["[unavailable: HTTP 404]"]', JSON.stringify(m));
   check('…and Settings says so too', /unavailable: HTTP 404/.test(doc.querySelector('#examplesWeb .ex-source:last-of-type, #examplesWeb [data-source="' +
-    win.exampleSources.web[3].id + '"]').textContent));
-  doc.querySelector('#examplesWeb [data-source="' + win.exampleSources.web[0].id + '"] .hdl-file-x').click();
+    win.rvsimTest.exampleSources.web[3].id + '"]').textContent));
+  doc.querySelector('#examplesWeb [data-source="' + win.rvsimTest.exampleSources.web[0].id + '"] .hdl-file-x').click();
   await sleep(20);
   m = menu();
   check('× removes a folder, the site\'s own too, and its section goes', !m.RVEduSim && m.LectureExamples && m.ex && m.missing,
     Object.keys(m).join(', '));
-  win.resetCurrentSettingsTab();
-  await until(() => win.exampleSources.web.every(s => s.state.status === 'ok'));
+  win.rvsimTest.resetCurrentSettingsTab();
+  await until(() => win.rvsimTest.exampleSources.web.every(s => s.state.status === 'ok'));
   await sleep(20);
   m = menu();
   check('Reset Tab goes back to the two defaults', Object.keys(m).join(', ') === 'Built in, RVEduSim, LectureExamples, >', Object.keys(m).join(', '));
 
   console.log('\n[3] Folders on this computer');
-  await win.examplesFolderPicked([
+  await win.rvsimTest.examplesFolderPicked([
     file('mylabs/lab1/answer.asm', 'main:\n  li a0, 42\n'),
     file('mylabs/lab2.s', 'main:\n  li a0, 7\n'),
     file('mylabs/sum.c', 'int main(void) { return 3; }\n'),
@@ -202,7 +202,7 @@ const file = (rel, text) => ({ name: rel.split('/').pop(), webkitRelativePath: r
   check('With no index.txt, every .asm and .s file is listed by its path',
     JSON.stringify(m.mylabs) === '["lab1/answer","lab2"]', JSON.stringify(m));
   const index = fs.readFileSync(path.join(EXAMPLES_ROOT, 'index.txt'), 'utf8');
-  await win.examplesFolderPicked([
+  await win.rvsimTest.examplesFolderPicked([
     file('course/index.txt', index),
     file('course/asm/fibonacci.asm', fs.readFileSync(path.join(EXAMPLES_ROOT, 'asm', 'fibonacci.asm'), 'utf8')),
     file('course/asm/stray.asm', 'main:\n'),
@@ -211,28 +211,28 @@ const file = (rel, text) => ({ name: rel.split('/').pop(), webkitRelativePath: r
   m = menu();
   check('A second folder is a section of its own beside the first', m.mylabs && m.course, Object.keys(m).join(', '));
   check('With an index.txt, its rows are the menu, as for the web', m.course.length === 7 && !m.course.includes('stray'), JSON.stringify(m.course));
-  win.openSettingsModal('examples');
+  win.rvsimTest.openSettingsModal('examples');
   check('Settings lists both folders with their counts',
     [...doc.querySelectorAll('#examplesLocal .ex-source')].map(r => r.textContent.replace(/\s+/g, ' ').trim()).join(' | ') ===
       'mylabs 3 examples × | course 13 examples ×',
     [...doc.querySelectorAll('#examplesLocal .ex-source')].map(r => r.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
-  const [mine, course] = win.exampleSources.local;
-  await win.loadExample(mine.id + ':lab1/answer.asm');
+  const [mine, course] = win.rvsimTest.exampleSources.local;
+  await win.rvsimTest.loadExample(mine.id + ':lab1/answer.asm');
   check('A program from the first loads, under its own file name',
-    /li a0, 42/.test(editorText()) && win.editorState.fileName === 'answer.asm' && win.program.assembled);
-  await win.loadExample(course.id + ':fib');
-  check('A listed program from the second loads, and its memory sizes are applied', /fibonacci/i.test(editorText()) && win.layout.codeSize === 0x200);
-  win.clearLog();
-  await win.loadExample(course.id + ':circle_accel');
+    /li a0, 42/.test(editorText()) && win.rvsimTest.editorState.fileName === 'answer.asm' && win.rvsimTest.program.assembled);
+  await win.rvsimTest.loadExample(course.id + ':fib');
+  check('A listed program from the second loads, and its memory sizes are applied', /fibonacci/i.test(editorText()) && win.rvsimTest.layout.codeSize === 0x200);
+  win.rvsimTest.clearLog();
+  await win.rvsimTest.loadExample(course.id + ':circle_accel');
   check('A listed program missing from the folder says so', /not in the folder course/.test(
     [...doc.querySelectorAll('#console div')].map(d => d.textContent).join('\n')));
   doc.querySelector('#examplesLocal [data-source="' + mine.id + '"] .hdl-file-x').click();
   await sleep(20);
   m = menu();
-  check('× forgets one folder, and only its section goes', !m.mylabs && m.course && win.exampleSources.local.length === 1);
-  win.resetCurrentSettingsTab();
+  check('× forgets one folder, and only its section goes', !m.mylabs && m.course && win.rvsimTest.exampleSources.local.length === 1);
+  win.rvsimTest.resetCurrentSettingsTab();
   await sleep(20);
-  check('Reset Tab forgets the folders', !menu().course && !win.exampleSources.local.length);
+  check('Reset Tab forgets the folders', !menu().course && !win.rvsimTest.exampleSources.local.length);
 
   console.log('\n[4] Settings saved with one web folder');
   const old = page({ 'rvsim.settings.v1': JSON.stringify({ examples: { webUrl: 'https://github.com/someone/labs/tree/main/ex' } }) });

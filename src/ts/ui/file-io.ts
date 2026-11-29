@@ -1,14 +1,15 @@
-// Loading a file from the file picker, and the page set-up that can run
-// before the editor is mounted.
+// Loads source or HDL files selected through browser file inputs.
 
 import { hdlAddFiles } from '../hdl/sources';
 import { program, run } from '../machine/state';
-import { clearLog, editor, editorHistory, initSplitter, log, setStatus } from './editor';
+import { clearLog, log, setStatus } from './console';
+import { updateLineNumbers } from './editor';
+import { updateEditor } from './editor-controller';
+import { editor } from './editor-document';
 import { editorState } from './editor-state';
 import { setLanguageMode } from './examples-language';
-import { openSettingsModal } from './execution';
-import { initPanelDock, updateEditor, updateLineNumbers } from './panels';
 import { assembleOnly, resetAll, updateToolbarButtonStates } from './run-control';
+import { openSettingsModal } from './settings';
 import { redrawToolbar, toolbar } from './toolbar-state';
 
 // Load file from file input
@@ -30,9 +31,9 @@ export function loadFile(event: Event) {
     return;
   }
   if (ext === 'c' || ext === 'h') {
-    if (typeof setLanguageMode === 'function') setLanguageMode('c');
+    setLanguageMode('c');
   } else if (ext === 'asm' || ext === 's') {
-    if (typeof setLanguageMode === 'function') setLanguageMode('asm');
+    setLanguageMode('asm');
   }
 
   const reader = new FileReader();
@@ -45,7 +46,6 @@ export function loadFile(event: Event) {
     editor.scrollLeft = 0;
     run.breakpoints.clear();
     resetAll();
-    editorHistory.initialState();
     updateEditor();
     updateLineNumbers();
     clearLog();
@@ -69,14 +69,4 @@ export function loadFile(event: Event) {
 
   // Reset the file input so the same file can be loaded again
   input.value = '';
-}
-
-// Run once the page has loaded every module (main.ts), in page order. It
-// runs before CodeMirror exists (editor.value's setter does nothing until
-// the editor is mounted), so it only wires up the splitters and panel
-// docking. Anything touching the editor or the status line belongs in
-// bootSimulator() (ui/datapath.ts), which runs after the mount.
-export function onFileIoLoad() {
-  initSplitter();
-  initPanelDock();
 }

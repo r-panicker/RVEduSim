@@ -386,7 +386,6 @@ export function fclass(f: number, isDouble: boolean) {
   return neg ? 0x002 : 0x040;
 }
 
-
 export function executeAtomic(instr32: number, rd: number, funct3: number, rs1: number, rs2: number, funct7: number) {
   if (funct3 !== 0b010) return;
   const funct5 = funct7 >>> 2;
@@ -450,33 +449,24 @@ export function handleECall() {
       break;
     case 5: // read_int -> a0
       {
-        let val = 0;
-        if (typeof prompt === 'function') {
-          const input = host.readInput('RARS Syscall 5 (read_int): Enter integer:');
-          val = parseInt(input ?? '', 10) || 0;
-        }
+        const input = host.readInput('RARS Syscall 5 (read_int): Enter integer:');
+        const val = parseInt(input ?? '', 10) || 0;
         cpu.regs[10] = val | 0;
         host.log(`[Syscall read_int]: ${val}`, 'info');
       }
       break;
     case 6: // read_float -> fa0
       {
-        let val = 0.0;
-        if (typeof prompt === 'function') {
-          const input = host.readInput('RARS Syscall 6 (read_float): Enter float:');
-          val = parseFloat(input ?? '') || 0.0;
-        }
+        const input = host.readInput('RARS Syscall 6 (read_float): Enter float:');
+        const val = parseFloat(input ?? '') || 0.0;
         setS(10, val);
         host.log(`[Syscall read_float]: ${val}`, 'info');
       }
       break;
     case 7: // read_double -> fa0
       {
-        let val = 0.0;
-        if (typeof prompt === 'function') {
-          const input = host.readInput('RARS Syscall 7 (read_double): Enter double:');
-          val = parseFloat(input ?? '') || 0.0;
-        }
+        const input = host.readInput('RARS Syscall 7 (read_double): Enter double:');
+        const val = parseFloat(input ?? '') || 0.0;
         dregs[10] = val;
         host.log(`[Syscall read_double]: ${val}`, 'info');
       }
@@ -484,10 +474,7 @@ export function handleECall() {
     case 8: // read_string (a0 = buffer addr, a1 = max length)
       {
         const maxLen = Math.max(0, a1);
-        let input = '';
-        if (typeof prompt === 'function') {
-          input = host.readInput(`RARS Syscall 8 (read_string): Enter string (max ${maxLen} chars):`) || '';
-        }
+        const input = host.readInput(`RARS Syscall 8 (read_string): Enter string (max ${maxLen} chars):`) || '';
         let addr = a0 >>> 0;
         const copyLen = Math.min(input.length, Math.max(0, maxLen - 1));
         for (let i = 0; i < copyLen; i++) {
@@ -518,11 +505,8 @@ export function handleECall() {
       break;
     case 12: // read_char -> a0
       {
-        let ch = '\0';
-        if (typeof prompt === 'function') {
-          const input = host.readInput('RARS Syscall 12 (read_char): Enter character:') || '';
-          if (input.length > 0) ch = input[0];
-        }
+        const input = host.readInput('RARS Syscall 12 (read_char): Enter character:') || '';
+        const ch = input[0] ?? '\0';
         cpu.regs[10] = ch.charCodeAt(0) & 0xFF;
         host.log(`[Syscall read_char]: '${ch}'`, 'info');
       }

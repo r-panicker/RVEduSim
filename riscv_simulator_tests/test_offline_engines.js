@@ -9,7 +9,7 @@ const { buildPage } = require('../tools/page');
 const ROOT = path.resolve(__dirname, '..');
 
 (async () => {
-  const built = buildPage({ minify: true });
+  const built = buildPage({ testApi: true, minify: true });
   const assets = { '/sim/index.html': [built.html, 'text/html'], '/sim/app.js': [built.js, 'text/javascript'], '/sim/app.css': [built.css, 'text/css'] };
   const server = http.createServer((req, res) => {
     const name = new URL(req.url, 'http://local').pathname;
@@ -32,20 +32,20 @@ const ROOT = path.resolve(__dirname, '..');
     const page = await browser.newPage();
     await page.route('https://**/*', route => route.abort());
     await page.goto(`http://127.0.0.1:${server.address().port}/sim/index.html`);
-    await page.waitForFunction(() => window.editorState?.cm);
+    await page.waitForFunction(() => window.rvsimTest.editorState?.cm);
     const result = await page.evaluate(async () => {
-      await loadExample('dip_led');
-      setSimEngineMode('hdl');
-      await hdlLoadPrebuiltProcessor();
-      board.dip = 0x1234;
-      const trace = await hdlWithBusy(() => hdlStartTrace(100));
-      if (trace) hdlSeek(trace.steps.length);
+      await window.rvsimTest.loadExample('dip_led');
+      window.rvsimTest.setSimEngineMode('hdl');
+      await window.rvsimTest.hdlLoadPrebuiltProcessor();
+      window.rvsimTest.board.dip = 0x1234;
+      const trace = await window.rvsimTest.hdlWithBusy(() => window.rvsimTest.hdlStartTrace(100));
+      if (trace) window.rvsimTest.hdlSeek(trace.steps.length);
       if (!trace) throw new Error(document.querySelector('#console').textContent);
-      const run = await loadYosysEngine();
+      const run = await window.rvsimTest.loadYosysEngine();
       const files = await run(['-p', 'read_verilog top.v; synth -top top; write_verilog out.v'],
         { 'top.v': 'module top(input a, b, output y); assign y = a & b; endmodule' },
         { stdout() {}, stderr() {} });
-      return { steps: trace.steps.length, leds: board.leds, worker: !!hdlWorker, netlist: files['out.v'] };
+      return { steps: trace.steps.length, leds: window.rvsimTest.board.leds, worker: !!window.rvsimTest.hdlWorker, netlist: files['out.v'] };
     });
     assert.ok(result.steps > 0);
     assert.equal(result.leds, 0x34);

@@ -1,5 +1,5 @@
-import type { EditorView } from '@codemirror/view';
 import type { Compartment } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
 // The editor's state that other parts of the page read and set: the
 // language, the file, the CodeMirror instance, and Find & Replace.
 

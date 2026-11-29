@@ -1,21 +1,17 @@
+import { hdlHost } from './host';
+
 // The Verilog sources the HDL engine compiles: files added by hand, the
 // prebuilt core, a source folder that is read again on change, and the
 // file list and Wrapper check.
 
-import { hdlLog, hdlStatus, hdlBridge } from './engine';
+import { ui } from '../machine/state';
+import { hdlBridge, hdlLog, hdlStatus } from './engine';
 import { hdlReportLint } from './lint';
 import { hdlSyncReferenceWrapperDepths } from './memory-images';
 import { hdlDiscardTrace } from './run';
 import { hdlActivity, hdlSources, type HdlFolder, type HdlSource } from './state';
-import { hdlFindWrapper, hdlStripNoise, hdlWrappers } from './verilog';
-import { ui } from '../machine/state';
-import { setSimEngineMode } from '../ui/engine-mode';
-import { refreshDownloadMenu, setWrapperWarning } from '../ui/execution';
-import { updateToolbarButtonStates } from '../ui/run-control';
-import { hdlRefreshRegPathHint } from '../ui/waveform';
-import { byId } from '../ui/dom';
-import { redrawToolbar, toolbar } from '../ui/toolbar-state';
-import { redraw } from '../ui/views.svelte';
+import { hdlStripNoise } from './verilog';
+
 import { errorMessage } from '../errors';
 export function hdlAddFiles(fileList: ArrayLike<File>) {
   const pending: Promise<HdlSource>[] = [];
@@ -37,7 +33,6 @@ export function hdlAddFiles(fileList: ArrayLike<File>) {
   });
 }
 
-
 // The way in for someone whose own processor does not run yet: a
 // pre-synthesised core plus the fixed Wrapper, replacing whatever is
 // loaded. Fetched rather than baked into the page - it is only ever wanted
@@ -46,7 +41,7 @@ export const HDL_PREBUILT_FILES = ['Wrapper.v', 'RV_reference.v'];
 
 export async function hdlLoadPrebuiltProcessor() {
   hdlSources.loadingPrebuilt = true;
-  redraw('settings');
+  hdlHost.settingsChanged();
   try {
     hdlStatus('fetching the prebuilt processor …', 'busy');
     const loaded = await Promise.all(HDL_PREBUILT_FILES.map(async name => {
@@ -71,7 +66,7 @@ export async function hdlLoadPrebuiltProcessor() {
     hdlStatus('prebuilt processor unavailable', 'err');
   } finally {
     hdlSources.loadingPrebuilt = false;
-    redraw('settings');
+    hdlHost.settingsChanged();
   }
 }
 
@@ -278,10 +273,10 @@ export async function hdlPickFolder() {
         hdlFolderStore('put', handle).catch(() => {});
       }
     } else {
-      byId<HTMLInputElement>('hdlFolderInput').click();
+      hdlHost.pickFolderFiles();
       return;
     }
-    if (await hdlReadFolder(true) && ui.engine !== 'hdl') setSimEngineMode('hdl');
+    if (await hdlReadFolder(true) && ui.engine !== 'hdl') hdlHost.setSimEngineMode('hdl');
   } catch (e) {
     if ((e as Error | null)?.name === 'AbortError') return;
     hdlLog('Could not open the folder (' + errorMessage(e) + ').', 'err');
@@ -331,7 +326,7 @@ export function hdlFolderInputPicked(files: ArrayLike<File>) {
       hdlForgetFolder();
       hdlSources.folder = hdlFolderMakeState('snapshot', root);
       hdlApplyFolderFiles(list, true);
-      if (ui.engine !== 'hdl') setSimEngineMode('hdl');
+      if (ui.engine !== 'hdl') hdlHost.setSimEngineMode('hdl');
     });
 }
 
@@ -357,39 +352,12 @@ export function hdlInitFolder() {
 
 // After any change to the loaded files: Settings lists them (Settings.svelte).
 export function hdlSourcesChanged() {
-  redraw('settings');
+  hdlHost.settingsChanged();
   // The sources define both the compiled binary and where the register
   // file lives, so any change to them retires the current recording.
   hdlDiscardTrace();
-  hdlRefreshRegPathHint();
-  updateHdlReadiness();
+  hdlHost.hdlRefreshRegPathHint();
+  hdlHost.updateHdlReadiness();
   hdlReportLint(true);
-  refreshDownloadMenu();
-}
-
-export function updateHdlReadiness() {
-  const wrapper = hdlFindWrapper();
-  const wrappers = hdlWrappers();
-  // Settings warns when there is no Wrapper, or more than one.
-  setWrapperWarning(hdlSources.files.length && wrappers.length !== 1 ? wrappers.map(w => w.name) : null);
-
-  // The toolbar's chip: whether the Verilog is loaded (Toolbar.svelte).
-  const n = hdlSources.files.length;
-  const show = ui.engine === 'hdl';
-  toolbar.hdlChip = !n
-    ? { show, long: '⚠ no Verilog', short: '⚠ no .v', warn: true,
-        title: 'HDL mode needs your processor sources - click to load them' }
-    : !wrapper
-    ? { show, long: '⚠ no Wrapper', short: '⚠ no top', warn: true,
-        title: 'None of the ' + n + ' loaded files declares `module Wrapper` - click to fix' }
-    : wrappers.length > 1
-    ? { show, long: '⚠ ' + wrappers.length + ' Wrappers', short: '⚠ ' + wrappers.length + ' tops', warn: true,
-        title: wrappers.length + ' files declare `module Wrapper` (' + wrappers.map(w => w.name).join(', ') + ') - click to remove all but one' }
-    : { show, long: n + ' files', short: n + ' files', warn: false,
-        title: 'Loaded: ' + hdlSources.files.map(f => f.name).join(', ') + ' - click to manage them' };
-  redrawToolbar();
-  // The toolbar's Run/Step buttons gate on the same conditions, so they
-  // have to be refreshed here too - loading the sources is exactly the
-  // moment they become usable.
-  if (typeof updateToolbarButtonStates === 'function') updateToolbarButtonStates();
+  hdlHost.refreshDownloadMenu();
 }

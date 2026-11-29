@@ -1,13 +1,13 @@
 <script lang="ts">
   // Credits, and the visit count when the page is served from its site.
   import { viewRev } from './views.svelte';
-  import { creditsModel, closeCreditsModal, sendFeedback } from './execution';
+  import { creditsModel, closeCreditsModal, sendFeedback } from "./about";
 
   const m = $derived.by(() => { viewRev.credits; return creditsModel; });
 </script>
 
-<div class="cycles-overlay" class:open={m.open} id="creditsOverlay" onclick={(event) => { if(event.target===event.currentTarget)closeCreditsModal(); }}>
-  <div class="cycles-panel credits-modal">
+<div role="presentation" class="cycles-overlay" class:open={m.open} id="creditsOverlay" onclick={(event) => { if(event.target===event.currentTarget)closeCreditsModal(); }}>
+  <div role="dialog" aria-label="About RVEduSim" class="cycles-panel credits-modal">
     <div class="c-head">
       <span>Credits</span>
       <button onclick={() => closeCreditsModal()} title="Close">&times;</button>

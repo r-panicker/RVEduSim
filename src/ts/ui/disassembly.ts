@@ -2,18 +2,16 @@
 // hex/binary display options, and the popover for multi-reading immediates.
 
 import { nativeImmReadings } from '../asm/assembler';
-import { getCurrentCFunction } from '../c/compile';
+import { getCurrentCFunction } from '../c/locals';
 import { pipeline } from '../machine/pipeline';
 import { cpu, MachineLine, program, run, ui } from '../machine/state';
-import { PDP_COLOUR } from './datapath';
-import { editor, setStatus } from './editor';
+import { setStatus } from './console';
+import { byId, targetEl } from './dom';
+import { editor } from './editor-document';
 import { editorState } from './editor-state';
 import { applyPanelColLayout, panelFindActive, panelFindMatch, setPanelFindCount } from './panels';
+import { PDP_COLOUR } from './pipeline-colours';
 import { afterViewFlush, redraw } from './views.svelte';
-import { byId, targetEl } from './dom';
-export function updateMachineCode() {
-  updateDisassembly();
-}
 
 export function setDisasmViewMode(mode: string) {
   ui.disasmView = (mode === 'bytes') ? 'bytes' : 'word';

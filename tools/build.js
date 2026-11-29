@@ -7,7 +7,7 @@ const path = require('path');
 const { writeDist, ROOT } = require('./page');
 
 const dev = process.argv.includes('--dev');
-const { dir, bytes } = writeDist({ minify: !dev });
+const { dir, bytes } = writeDist({ minify: !dev, testApi: process.argv.includes('--test-api') });
 for (const d of ['vendor', 'examples']) {
   const link = path.join(dir, d);
   if (!fs.existsSync(link)) fs.symlinkSync(path.relative(dir, path.join(ROOT, d)), link, 'junction');

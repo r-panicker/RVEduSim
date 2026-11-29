@@ -22,7 +22,7 @@ function page(storage) {
   const dom = new JSDOM(html, {
     runScripts: 'dangerously', resources: 'usable', url: 'http://localhost:8080/index.html',
     beforeParse(window) {
-      window.__CM6_DISABLE_CDN = true;
+      window.__RVSIM_EXTERNAL_CM6 = true;
       for (const [k, v] of Object.entries(storage || {})) window.localStorage.setItem(k, v);
       window.addEventListener('DOMContentLoaded', () => {
         try { window.eval(CM6); } catch (e) { console.error('CM6 inject failed:', e.message); }
@@ -73,28 +73,28 @@ const settle = () => new Promise(r => setTimeout(r, 30));
   check('A first visit stores no settings until one changes', !a.localStorage.getItem('rvsim.settings.v1'));
 
   // Through the controls, as a user would.
-  a.openSettingsModal('compiler');
+  a.rvsimTest.openSettingsModal('compiler');
   change(a, 'godboltOptSelect', '-O2');
   change(a, 'godboltUseM', true);
-  a.openSettingsModal('linker');
+  a.rvsimTest.openSettingsModal('linker');
   { const el = a.document.getElementById('ms-codesize'); el.value = '0x800'; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); }
-  a.applyAndCloseSettings();
-  a.openSettingsModal('simulator');
+  a.rvsimTest.applyAndCloseSettings();
+  a.rvsimTest.openSettingsModal('simulator');
   change(a, 'simMicroarch', 'multi');
   change(a, 'cf-load', '5');
   change(a, 'simStatementStep', true);
   change(a, 'simMaxInstrPerRun', '4321');
   change(a, 'pipeBpOn', true);
-  a.closeSettingsModal();
-  a.setClkDivBits(9);
+  a.rvsimTest.closeSettingsModal();
+  a.rvsimTest.setClkDivBits(9);
   change(a, 'uartSendMode', 'typed');
-  a.setSimEngineMode('hdl');
-  a.openSettingsModal('simulator');
+  a.rvsimTest.setSimEngineMode('hdl');
+  a.rvsimTest.openSettingsModal('simulator');
   change(a, 'hdlCycles', '7777');
   change(a, 'hdlVcd', false);
   change(a, 'hdlCompare', true);
   change(a, 'hdlGeneration', '2005-sv');
-  a.closeSettingsModal();
+  a.rvsimTest.closeSettingsModal();
   await settle();
   const saved = JSON.parse(a.localStorage.getItem('rvsim.settings.v1') || 'null');
   check('Changing them stores them', !!saved && saved.layout.codeSize === 0x800 && saved.js.arch === 'multi');
@@ -103,45 +103,45 @@ const settle = () => new Promise(r => setTimeout(r, 30));
   const d = b.document;
   check('Compiler: optimisation and the M extension', d.getElementById('godboltOptSelect').value === '-O2' &&
     d.getElementById('godboltUseM').checked);
-  check('Linker: the code segment size', b.layout.codeSize === 0x800);
-  check('…and the first program is assembled into it', b.program.assembled && b.layout.codeSize === 0x800);
-  b.openSettingsModal('linker');
+  check('Linker: the code segment size', b.rvsimTest.layout.codeSize === 0x800);
+  check('…and the first program is assembled into it', b.rvsimTest.program.assembled && b.rvsimTest.layout.codeSize === 0x800);
+  b.rvsimTest.openSettingsModal('linker');
   check('…and Settings shows it', d.getElementById('ms-codesize').value === '0x800');
-  b.closeSettingsModal();
+  b.rvsimTest.closeSettingsModal();
   check('JS model: microarchitecture, cycles table, statement stepping, batch limit',
-    b.pipeline.arch === 'multi' && b.run.cycleConfig.load === 5 && b.run.statementStepping === true &&
-    b.run.maxInstructions === 4321);
+    b.rvsimTest.pipeline.arch === 'multi' && b.rvsimTest.run.cycleConfig.load === 5 && b.rvsimTest.run.statementStepping === true &&
+    b.rvsimTest.run.maxInstructions === 4321);
   check('…and the controls show them', d.getElementById('simMicroarch').value === 'multi');
-  check('Branch predictor', b.pipeline.predictor.on === true);
-  check('Clock divider', b.clock.divBits === 9);
-  check('UART send mode', b.uart.sendMode === 'typed');
+  check('Branch predictor', b.rvsimTest.pipeline.predictor.on === true);
+  check('Clock divider', b.rvsimTest.clock.divBits === 9);
+  check('UART send mode', b.rvsimTest.uart.sendMode === 'typed');
   check('HDL: cycles per run, waveform off, cross-check on, Verilog standard',
-    b.hdlConfig.cycleBudget === 7777 && b.hdlConfig.dumpVcd === false && b.hdlConfig.compareEnabled === true &&
+    b.rvsimTest.hdlConfig.cycleBudget === 7777 && b.rvsimTest.hdlConfig.dumpVcd === false && b.rvsimTest.hdlConfig.compareEnabled === true &&
     d.getElementById('hdlGeneration').value === '2005-sv');
   check('…and the controls show them', d.getElementById('hdlCycles').value === '7777' &&
     d.getElementById('hdlVcd').checked === false && d.getElementById('hdlCompare').checked === true);
   check('Reading them back does not rewrite them', b.localStorage.getItem('rvsim.settings.v1') === a.localStorage.getItem('rvsim.settings.v1'));
 
   // Selecting an example sets the segments, and that is what is kept.
-  await b.loadExample('image_display_accel');
+  await b.rvsimTest.loadExample('image_display_accel');
   await settle();
   const ex = JSON.parse(b.localStorage.getItem('rvsim.settings.v1'));
   check('An example\'s memory layout is kept as the last one used (0x' + ex.layout.dataSize.toString(16) + ')',
-    ex.layout.dataSize === b.layout.dataSize && b.layout.dataSize === 0x4000);
+    ex.layout.dataSize === b.rvsimTest.layout.dataSize && b.rvsimTest.layout.dataSize === 0x4000);
 
   // Saved values a newer page no longer knows are ignored, not applied.
   const bad = storageOf(a);
   bad['rvsim.settings.v1'] = JSON.stringify({ layout: { codeSize: 'big' }, js: { arch: 'superscalar', cycles: { load: -3 } },
                                               clock: { divBits: 99 }, compiler: { godboltOptSelect: '-O9' } });
   const c = await page(bad);
-  check('Malformed or unknown values fall back to the defaults', c.layout.codeSize === 0x200 &&
-    c.pipeline.arch === 'single' && c.run.cycleConfig.load === 2 && c.clock.divBits === 5 &&
+  check('Malformed or unknown values fall back to the defaults', c.rvsimTest.layout.codeSize === 0x200 &&
+    c.rvsimTest.pipeline.arch === 'single' && c.rvsimTest.run.cycleConfig.load === 2 && c.rvsimTest.clock.divBits === 5 &&
     c.document.getElementById('godboltOptSelect').value === '-O0');
 
   // Reset All: every rvsim.* key goes, and the page reloads.
   b.localStorage.setItem('other.app', 'kept');
   const btn = [...b.document.querySelectorAll('.c-foot button')].find(x => /Reset All/.test(x.textContent));
-  b.openSettingsModal('compiler');
+  b.rvsimTest.openSettingsModal('compiler');
   btn.click();
   check('The first click of Reset All only asks for a second', b.localStorage.getItem('rvsim.settings.v1') &&
     /Confirm reset/.test(btn.textContent) && /Click Reset All again/.test(b.document.getElementById('statusBar').textContent));

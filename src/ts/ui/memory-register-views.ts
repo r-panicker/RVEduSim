@@ -1,3 +1,4 @@
+import { viewEffects } from './view-effects';
 // Memory panel (region sub-tabs, Byte/Word display, in-place byte and
 // word editing) and register-panel editing.
 
@@ -5,12 +6,12 @@ import { ABI_NAMES } from '../isa/instructions';
 import { getMemByte, isMMIOAddr, readMem, writeMem } from '../machine/memory';
 import { mmioReadOnlyMessage, mmioRegisterAt } from '../machine/mmio';
 import { cpu, layout, memory, program, ui } from '../machine/state';
-import { setStatus } from './editor';
-import { REPLAYED_STATE_TITLE, TEXT_RO_TITLE, applyPanelColLayout, bumpRegEditGen, escapeHtml, panelFindMatch, setPanelFindCount, stateIsReplayed, updateRegisters } from './panels';
-import { closeEditPopup, openEditPopup } from './edit-popup';
-import { redraw } from './views.svelte';
-import { updatePeripherals } from './peripherals';
+import { setStatus } from './console';
 import { byId } from './dom';
+import { closeEditPopup, openEditPopup } from './edit-popup';
+import { applyPanelColLayout, panelFindMatch, setPanelFindCount } from './panels';
+import { REPLAYED_STATE_TITLE, TEXT_RO_TITLE, bumpRegEditGen, stateIsReplayed, updateRegisters } from './registers';
+import { redraw } from './views.svelte';
 
 export let activeMemRegion = 'code';
 export let memViewMode = 'word'; // 'word' = one whole 32-bit word per 4-byte group (default), 'bytes' = separate editable bytes
@@ -291,7 +292,7 @@ export function commitMemByteEdit(el: HTMLElement) {
   writeMemFromPanel(addr, val, 1);
   cpu.lastChangedMem = [{ addr, size: 1 }];
   endMemByteEdit(el);
-  updatePeripherals();
+  viewEffects.memoryWritten();
   setStatus('Memory updated at 0x' + addr.toString(16).padStart(8, '0'), 'success');
 }
 
@@ -398,7 +399,7 @@ export function commitMemWordEdit(text?: string) {
   cpu.lastChangedMem = [{ addr, size: 4 }];
   cancelMemWordEdit();
   updateMemoryView();
-  updatePeripherals();
+  viewEffects.memoryWritten();
   setStatus(`Word updated at 0x${addr.toString(16).padStart(8, '0')}: 0x${(val >>> 0).toString(16).padStart(8, '0')}`, 'success');
 }
 

@@ -8,17 +8,17 @@
 // modules that own it under their own rvsim.* keys. Reset All clears all
 // of those keys too.
 
+import { COMPILERS, OPT_LEVELS, compilerConfig } from '../c/state';
 import { hdlCyclesFor } from '../hdl/engine';
 import { HDL_GENERATIONS, hdlConfig } from '../hdl/state';
-import { COMPILERS, OPT_LEVELS, compilerConfig } from '../c/state';
+import { uartCharCycles } from '../machine/clock';
 import { pipeline } from '../machine/pipeline';
 import { clock, layout, run, uart } from '../machine/state';
-import { uartCharCycles } from '../machine/clock';
 import { setUartSendMode } from '../machine/uart';
-import { DEFAULT_WEB_SOURCES, exampleSources } from './example-sources';
-import { redraw } from './views.svelte';
 import { editorState } from './editor-state';
+import { DEFAULT_WEB_SOURCES, exampleSources } from './example-sources';
 import { toolbar } from './toolbar-state';
+import { redraw } from './views.svelte';
 
 export const SETTINGS_KEY = 'rvsim.settings.v1';
 const STORAGE_PREFIX = 'rvsim.';

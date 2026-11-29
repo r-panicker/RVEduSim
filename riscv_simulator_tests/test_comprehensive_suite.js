@@ -13,10 +13,9 @@ const dom = new JSDOM(html, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -54,24 +53,24 @@ setTimeout(async () => {
 
     // 1. Editor Instance & Compatibility Facade
     console.log('\n[1] Testing CodeMirror 6 Editor & Facade...');
-    const cm = win.editorState.cm;
+    const cm = win.rvsimTest.editorState.cm;
     if (!cm) throw new Error('cmEditor not found on window');
-    if (!win.editor) throw new Error('window.editor facade not found');
+    if (!win.rvsimTest.editor) throw new Error('window.editor facade not found');
 
-    win.editor.value = 'main:\n\taddi x1, x0, 42\n';
+    win.rvsimTest.editor.value = 'main:\n\taddi x1, x0, 42\n';
     if (cm.state.doc.toString() !== 'main:\n\taddi x1, x0, 42\n') {
       throw new Error('editor.value setter failed to update CM6 doc');
     }
-    if (win.editor.value !== 'main:\n\taddi x1, x0, 42\n') {
+    if (win.rvsimTest.editor.value !== 'main:\n\taddi x1, x0, 42\n') {
       throw new Error('editor.value getter failed to read CM6 doc');
     }
     console.log('✅ Editor proxy facade read/write verified!');
 
     // 2. Tab Key Precision Handling
     console.log('\n[2] Testing Tab Key in-line insertion vs block indentation...');
-    win.editor.value = 'label:';
-    win.editor.selectionStart = 6;
-    win.editor.selectionEnd = 6;
+    win.rvsimTest.editor.value = 'label:';
+    win.rvsimTest.editor.selectionStart = 6;
+    win.rvsimTest.editor.selectionEnd = 6;
     // Simulate Tab key
     const tabCmd = (view) => {
       const { state, dispatch } = view;
@@ -85,55 +84,55 @@ setTimeout(async () => {
       return win.CM6.indentMore(view);
     };
     tabCmd(cm);
-    if (win.editor.value !== 'label:\t') {
-      throw new Error(`Expected 'label:\\t', got ${JSON.stringify(win.editor.value)}`);
+    if (win.rvsimTest.editor.value !== 'label:\t') {
+      throw new Error(`Expected 'label:\\t', got ${JSON.stringify(win.rvsimTest.editor.value)}`);
     }
     console.log('✅ In-line Tab insertion verified!');
 
     // 3. Breakpoint Snapping & Line Number Highlighting Alone
     console.log('\n[3] Testing Breakpoint Gutter, Line Number Highlight, and Snapping...');
-    await win.loadExample('fib');
+    await win.rvsimTest.loadExample('fib');
     // The first instruction is found in the source rather than pinned to a line
     // number, so the example's header can change without breaking this.
-    const fibLines = win.editor.value.split('\n');
+    const fibLines = win.rvsimTest.editor.value.split('\n');
     const firstInstr = fibLines.findIndex(l => /^\s*(li|add|mv|addi|j|bgt|la|sw|ecall)\b/.test(l)) + 1;
-    win.toggleBreakpoint(1); // line 1 is a comment, so it snaps forward
-    if (!win.run.breakpoints.has(firstInstr) || win.run.breakpoints.has(1)) {
+    win.rvsimTest.toggleBreakpoint(1); // line 1 is a comment, so it snaps forward
+    if (!win.rvsimTest.run.breakpoints.has(firstInstr) || win.rvsimTest.run.breakpoints.has(1)) {
       throw new Error(`Breakpoint snapping failed: expected ${firstInstr}, got ` +
-        JSON.stringify(Array.from(win.run.breakpoints)));
+        JSON.stringify(Array.from(win.rvsimTest.run.breakpoints)));
     }
-    console.log('Breakpoints set:', Array.from(win.run.breakpoints));
+    console.log('Breakpoints set:', Array.from(win.rvsimTest.run.breakpoints));
     console.log(`✅ Breakpoint snapping to line ${firstInstr} verified!`);
 
     // 4. Two-Pass Assembler & Instruction Verification
     console.log('\n[4] Testing Assembler Execution on Fibonacci Example...');
-    win.assembleOnly();
-    if (!win.program.machineCode || win.program.machineCode.length === 0) {
+    win.rvsimTest.assembleOnly();
+    if (!win.rvsimTest.program.machineCode || win.rvsimTest.program.machineCode.length === 0) {
       throw new Error('Assembly produced zero machine code items');
     }
-    console.log(`Assembled ${win.program.machineCode.length} instructions successfully.`);
+    console.log(`Assembled ${win.rvsimTest.program.machineCode.length} instructions successfully.`);
     console.log('✅ Fibonacci assembly verified!');
 
     // 5. Stepping, Breakpoint Pause, and Back-Stepping
     console.log('\n[5] Testing Stepping, Execution Line Highlighting, and Step Back...');
-    win.stepOnce(); // li x1, 0 (line 5)
-    win.stepOnce(); // li x2, 1 (line 6) -> PC advances
-    const regs = win.getRegs();
-    console.log('After Step 2: x2 =', regs[2], 'PC =', '0x' + win.getPc().toString(16));
+    win.rvsimTest.stepOnce(); // li x1, 0 (line 5)
+    win.rvsimTest.stepOnce(); // li x2, 1 (line 6) -> PC advances
+    const regs = win.rvsimTest.getRegs();
+    console.log('After Step 2: x2 =', regs[2], 'PC =', '0x' + win.rvsimTest.getPc().toString(16));
     if (regs[2] !== 1) throw new Error(`Expected x2 = 1, got ${regs[2]}`);
-    console.log('Current execution line:', win.getCurrentExecLine());
+    console.log('Current execution line:', win.rvsimTest.getCurrentExecLine());
 
-    win.stepBack(); // Steps back
-    console.log('After Step Back: x2 =', win.getRegs()[2], 'PC =', '0x' + win.getPc().toString(16));
-    if (win.getRegs()[2] !== 0) throw new Error(`Expected x2 = 0 after stepBack, got ${win.getRegs()[2]}`);
+    win.rvsimTest.stepBack(); // Steps back
+    console.log('After Step Back: x2 =', win.rvsimTest.getRegs()[2], 'PC =', '0x' + win.rvsimTest.getPc().toString(16));
+    if (win.rvsimTest.getRegs()[2] !== 0) throw new Error(`Expected x2 = 0 after stepBack, got ${win.rvsimTest.getRegs()[2]}`);
     console.log('✅ Stepping and Step Back verified!');
 
     // 6. Test All Pre-Loaded Examples
     console.log('\n[6] Testing All Pre-Loaded Examples Execution...');
     const exampleKeys = ['dip_led', 'rars_syscalls', 'fib', 'hello_world', 'hello_jal', 'circle_accel', 'image_display_accel'];
     for (const key of exampleKeys) {
-      await win.loadExample(key);
-      const mc = win.assembleOnly();
+      await win.rvsimTest.loadExample(key);
+      const mc = win.rvsimTest.assembleOnly();
       if (!mc || mc.length === 0) throw new Error(`Example ${key} failed to assemble`);
       const hasErrors = mc.some(item => item.error);
       if (hasErrors) throw new Error(`Example ${key} has assembly errors`);
@@ -143,49 +142,49 @@ setTimeout(async () => {
 
     // 7. Find & Replace System
     console.log('\n[7] Testing In-Editor Find & Replace...');
-    await win.loadExample('fib');
-    win.openFindReplace(false);
+    await win.rvsimTest.loadExample('fib');
+    win.rvsimTest.openFindReplace(false);
     const findInput = win.document.getElementById('findInput');
     const replaceInput = win.document.getElementById('replaceInput');
     const findCount = win.document.getElementById('findCount');
 
     findInput.value = 'ecall';
-    win.updateFindMatches();
+    win.rvsimTest.updateFindMatches();
     console.log('Find count text for "ecall":', findCount.textContent);
     if (!findCount.textContent.includes('/3')) {
       throw new Error(`Expected 3 matches for ecall, got ${findCount.textContent}`);
     }
 
-    win.findNext();
+    win.rvsimTest.findNext();
     replaceInput.value = 'nop';
-    win.replaceCurrent();
-    console.log('After replaceCurrent, editor contains nop:', win.editor.value.includes('nop'));
-    if (!win.editor.value.includes('nop')) throw new Error('replaceCurrent failed');
+    win.rvsimTest.replaceCurrent();
+    console.log('After replaceCurrent, editor contains nop:', win.rvsimTest.editor.value.includes('nop'));
+    if (!win.rvsimTest.editor.value.includes('nop')) throw new Error('replaceCurrent failed');
 
-    win.replaceAll();
-    win.closeFindReplace();
+    win.rvsimTest.replaceAll();
+    win.rvsimTest.closeFindReplace();
     console.log('✅ Find & Replace operations verified!');
 
     // 8. Peripherals Verification
     console.log('\n[8] Testing Nexys 4 FPGA Board & MMIO Peripherals...');
     // Write LED MMIO (0xFFFF0060)
-    win.writeMem(0xFFFF0060, 0x55, 1);
-    const ledState = win.readMem(0xFFFF0060, 1);
+    win.rvsimTest.writeMem(0xFFFF0060, 0x55, 1);
+    const ledState = win.rvsimTest.readMem(0xFFFF0060, 1);
     console.log('LED state readback:', '0x' + ledState.toString(16));
     if (ledState !== 0x55) throw new Error('LED MMIO read/write failed');
 
     // 7-Segment Display (0xFFFF0080)
-    win.writeMem(0xFFFF0080, 0x12345678, 4);
-    const segState = win.readMem(0xFFFF0080, 4);
+    win.rvsimTest.writeMem(0xFFFF0080, 0x12345678, 4);
+    const segState = win.rvsimTest.readMem(0xFFFF0080, 4);
     console.log('7-Segment display readback:', '0x' + (segState >>> 0).toString(16));
     if ((segState >>> 0) !== 0x12345678) throw new Error('7-Segment MMIO failed');
 
     // Accelerometer Data (0xFFFF0040)
-    const accelData = win.readMem(0xFFFF0040, 4);
+    const accelData = win.rvsimTest.readMem(0xFFFF0040, 4);
     console.log('Accelerometer packed data readback:', '0x' + (accelData >>> 0).toString(16));
 
     // Cycle Count (0xFFFF00A0)
-    const cycles = win.readMem(0xFFFF00A0, 4);
+    const cycles = win.rvsimTest.readMem(0xFFFF00A0, 4);
     console.log('Cycle counter readback:', cycles);
     console.log('✅ Peripherals and MMIO verification passed!');
 
@@ -202,11 +201,11 @@ setTimeout(async () => {
     console.log('\n[9] Testing Memory View read-only code / editable data (word + byte modes)...');
     const doc = win.document;
     const cellAt = addr => doc.getElementById('memView').querySelector(`[data-addr="${addr}"]`);
-    const showCode = () => { doc.getElementById('memAddr').value = '0x00400000'; win.memGo('code'); };
-    const showData = () => { doc.getElementById('memAddr').value = '0x10010000'; win.memGo('data'); };
+    const showCode = () => { doc.getElementById('memAddr').value = '0x00400000'; win.rvsimTest.memGo('code'); };
+    const showData = () => { doc.getElementById('memAddr').value = '0x10010000'; win.rvsimTest.memGo('data'); };
 
     // --- Word mode (the default) ---
-    win.setMemViewMode('word');
+    win.rvsimTest.setMemViewMode('word');
     showCode();
     const codeWord = cellAt(0x00400000);
     if (!codeWord) throw new Error('Word mode: could not find the code segment word cell');
@@ -227,11 +226,11 @@ setTimeout(async () => {
     if (!doc.getElementById('memWordEditOverlay')) {
       throw new Error('Word mode: data segment word cell MUST open the word editor on click');
     }
-    win.cancelMemWordEdit();
+    win.rvsimTest.cancelMemWordEdit();
     console.log('Word mode: code cell read-only, data cell click-editable');
 
     // --- Byte mode ---
-    win.setMemViewMode('bytes');
+    win.rvsimTest.setMemViewMode('bytes');
     showCode();
     const codeSpan = cellAt(0x00400000);
     if (!codeSpan) throw new Error('Byte mode: could not find the code segment byte span');
@@ -251,26 +250,26 @@ setTimeout(async () => {
 
     // A byte holds two hex digits: a third is refused unless it replaces a
     // selection.
-    win.startMemByteEdit(dataSpan);
+    win.rvsimTest.startMemByteEdit(dataSpan);
     dataSpan.textContent = '12';
     const third = new win.KeyboardEvent('keydown', { key: '3', cancelable: true });
-    win.handleMemByteEditKey(third, dataSpan);
+    win.rvsimTest.handleMemByteEditKey(third, dataSpan);
     if (!third.defaultPrevented) throw new Error('Byte mode: a third digit was accepted in a byte cell');
     const range = doc.createRange();
     range.selectNodeContents(dataSpan);
     win.getSelection().removeAllRanges();
     win.getSelection().addRange(range);
     const over = new win.KeyboardEvent('keydown', { key: '3', cancelable: true });
-    win.handleMemByteEditKey(over, dataSpan);
+    win.rvsimTest.handleMemByteEditKey(over, dataSpan);
     if (over.defaultPrevented) throw new Error('Byte mode: typing over a selected byte was refused');
-    win.cancelMemByteEdit(dataSpan);
+    win.rvsimTest.cancelMemByteEdit(dataSpan);
     console.log('Byte mode: a byte cell takes two digits, or replaces a selection');
 
     // Leave the view in the mode the page ships with.
-    win.setMemViewMode('word');
+    win.rvsimTest.setMemViewMode('word');
 
     // Check code segment edit prevention functions
-    win.editMemByte(0x00400000);
+    win.rvsimTest.editMemByte(0x00400000);
     const statusText = doc.getElementById('statusBar').textContent;
     if (!statusText.includes('read-only')) {
       throw new Error('editMemByte on code segment did not set read-only status warning');
@@ -309,14 +308,14 @@ setTimeout(async () => {
 
     // 11. Operands that must be rejected rather than accepted silently
     console.log('\n[11] Testing assembler strictness and disassembly register naming...');
-    const asmErrors = () => (win.eval('program.machineCode') || [])
+    const asmErrors = () => (win.eval("window.rvsimTest.program.machineCode") || [])
       .filter(m => m.error).map(m => String(m.error));
-    const assembleText = (src) => { win.editor.value = src; win.assembleOnly(); };
+    const assembleText = (src) => { win.rvsimTest.editor.value = src; win.rvsimTest.assembleOnly(); };
 
     // A bare number is not a register: `add t0, t0, 1` must not assemble as
     // `add t0, t0, x1`, which would be silently wrong.
     assembleText('.text\nmain:\nadd t0, t0, 1\n');
-    if (win.eval('program.assembled')) throw new Error('`add t0, t0, 1` still assembles');
+    if (win.eval("window.rvsimTest.program.assembled")) throw new Error('`add t0, t0, 1` still assembles');
     const numErr = doc.getElementById('console').textContent;
     if (!/is a number, not a register/.test(numErr)) {
       throw new Error('No "number, not a register" diagnostic for `add t0, t0, 1`');
@@ -339,28 +338,28 @@ setTimeout(async () => {
       const lo = parseInt(rows[i + 1].native.match(/, (-?\d+)\(/)[1], 10);
       return ((rows[i].address + (hi20 << 12) + lo) >>> 0);
     };
-    if (win.eval('program.assembled')) throw new Error('`sw t0, var1` still assembles without a scratch register');
+    if (win.eval("window.rvsimTest.program.assembled")) throw new Error('`sw t0, var1` still assembles without a scratch register');
     if (!/scratch register/.test(doc.getElementById('console').textContent)) {
       throw new Error('No scratch-register diagnostic for a 2-operand store to a symbol');
     }
     // Naming it works, and the named register is the one that gets used.
     assembleText('.text\nmain:\nsw t0, var1, t2\n.data\nvar1: .word 1\n');
-    if (!win.eval('program.assembled')) throw new Error('`sw t0, var1, t2` failed to assemble');
-    const storeRows = win.eval('program.machineCode').filter(m => m.native);
+    if (!win.eval("window.rvsimTest.program.assembled")) throw new Error('`sw t0, var1, t2` failed to assemble');
+    const storeRows = win.eval("window.rvsimTest.program.machineCode").filter(m => m.native);
     const storeNatives = storeRows.map(m => m.native);
     if (!storeNatives.some(n => /^auipc x7,/.test(n)) || !storeNatives.some(n => /^sw x5, -?\d+\(x7\)$/.test(n))) {
       throw new Error('Store expansion did not use the named register: ' + JSON.stringify(storeNatives));
     }
-    if (pcRelTarget(storeRows) !== win.eval('layout.dataBase') >>> 0) {
+    if (pcRelTarget(storeRows) !== win.eval("window.rvsimTest.layout.dataBase") >>> 0) {
       throw new Error('Store expansion addressed 0x' + pcRelTarget(storeRows).toString(16) +
-                      ', not the symbol at 0x' + (win.eval('layout.dataBase') >>> 0).toString(16));
+                      ', not the symbol at 0x' + (win.eval("window.rvsimTest.layout.dataBase") >>> 0).toString(16));
     }
     console.log('Store to a symbol is PC-relative, honours the named register, and lands on the symbol');
 
     // A load has one - rd itself - so no other register is touched.
     assembleText('.text\nmain:\nlw s3, delay_val\n.data\ndelay_val: .word 4\n');
-    if (!win.eval('program.assembled')) throw new Error('`lw s3, delay_val` failed to assemble');
-    const loadRows = win.eval('program.machineCode').filter(m => m.native);
+    if (!win.eval("window.rvsimTest.program.assembled")) throw new Error('`lw s3, delay_val` failed to assemble');
+    const loadRows = win.eval("window.rvsimTest.program.machineCode").filter(m => m.native);
     const loadNatives = loadRows.map(m => m.native);
     if (!loadNatives.every(n => !/x5|x6/.test(n))) {
       throw new Error('Load expansion clobbered a scratch register: ' + JSON.stringify(loadNatives));
@@ -368,9 +367,9 @@ setTimeout(async () => {
     if (!loadNatives.some(n => /^auipc x19,/.test(n)) || !loadNatives.some(n => /^lw x19, -?\d+\(x19\)$/.test(n))) {
       throw new Error('Load expansion did not build the address in rd: ' + JSON.stringify(loadNatives));
     }
-    if (pcRelTarget(loadRows) !== win.eval('layout.dataBase') >>> 0) {
+    if (pcRelTarget(loadRows) !== win.eval("window.rvsimTest.layout.dataBase") >>> 0) {
       throw new Error('Load expansion addressed 0x' + pcRelTarget(loadRows).toString(16) +
-                      ', not the symbol at 0x' + (win.eval('layout.dataBase') >>> 0).toString(16));
+                      ', not the symbol at 0x' + (win.eval("window.rvsimTest.layout.dataBase") >>> 0).toString(16));
     }
     console.log('Load from a symbol is PC-relative, builds the address in rd, and lands on the symbol');
 
@@ -378,8 +377,8 @@ setTimeout(async () => {
     // whose only difference from the source is that naming is NOT marked as a
     // pseudo-instruction expansion.
     assembleText('.text\nmain:\nadd t0, t0, t1\nlw a0, 4(sp)\nli x1, 10\n');
-    if (!win.eval('program.assembled')) throw new Error('ABI-name program failed to assemble');
-    const rows = win.eval('program.machineCode').filter(m => m.native);
+    if (!win.eval("window.rvsimTest.program.assembled")) throw new Error('ABI-name program failed to assemble');
+    const rows = win.eval("window.rvsimTest.program.machineCode").filter(m => m.native);
     const byNative = Object.fromEntries(rows.map(m => [m.native, m]));
     if (!byNative['add x5, x5, x6']) {
       throw new Error('add t0, t0, t1 did not disassemble to x-names: ' + JSON.stringify(rows.map(m => m.native)));
@@ -397,9 +396,9 @@ setTimeout(async () => {
 
     // The PC is on the always-visible metrics readout, not only in the
     // status message that the next message overwrites.
-    await win.loadExample('fib');
-    win.assembleOnly();
-    win.stepOnce();
+    await win.rvsimTest.loadExample('fib');
+    win.rvsimTest.assembleOnly();
+    win.rvsimTest.stepOnce();
     const statsEl = doc.getElementById('statsBar');
     if (!statsEl) throw new Error('statsBar not found');
     if (!statsEl.closest('.toolbar-row-status')) {
@@ -409,8 +408,8 @@ setTimeout(async () => {
       throw new Error('No PC in the metrics readout: ' + statsEl.textContent);
     }
     const pcShown = statsEl.textContent.match(/PC:\s*(0x[0-9a-f]{8})/i)[1];
-    if (parseInt(pcShown, 16) !== (win.eval('cpu.pc') >>> 0)) {
-      throw new Error(`Metrics PC ${pcShown} does not match pc 0x${(win.eval('cpu.pc') >>> 0).toString(16)}`);
+    if (parseInt(pcShown, 16) !== (win.eval("window.rvsimTest.cpu.pc") >>> 0)) {
+      throw new Error(`Metrics PC ${pcShown} does not match pc 0x${(win.eval("window.rvsimTest.cpu.pc") >>> 0).toString(16)}`);
     }
     console.log(`Status row metrics: ${statsEl.textContent.replace(/\s+/g, ' ').trim()}`);
     console.log('✅ Assembler strictness, disassembly naming and PC readout verified!');
@@ -419,10 +418,10 @@ setTimeout(async () => {
     console.log('\n[12] Testing operand arity, range checks and label rules...');
     const consoleText = () => doc.getElementById('console').textContent;
     const tryAsm = (src) => {
-      win.clearLog();
-      win.editor.value = src;
-      try { win.assembleOnly(); } catch (e) { /* surfaced in the console */ }
-      return { ok: !!win.eval('program.assembled'), out: consoleText() };
+      win.rvsimTest.clearLog();
+      win.rvsimTest.editor.value = src;
+      try { win.rvsimTest.assembleOnly(); } catch (e) { /* surfaced in the console */ }
+      return { ok: !!win.eval("window.rvsimTest.program.assembled"), out: consoleText() };
     };
     const mustReject = (label, src, needle) => {
       const r = tryAsm('.text\nmain:\n' + src + '\n');
@@ -496,24 +495,24 @@ setTimeout(async () => {
 
     // ecall works here but not on the board; say so once per assemble, and
     // only for assembly (every compiled C program ends with the CRT0 shim's).
-    await win.loadExample('fib');
-    win.clearLog();
-    win.assembleOnly();
+    await win.rvsimTest.loadExample('fib');
+    win.rvsimTest.clearLog();
+    win.rvsimTest.assembleOnly();
     if (!/uses ecall \(2 sites\)/.test(consoleText())) {
       throw new Error('No ecall notice for an assembly program that uses it');
     }
     if (!/processor on the board does not/.test(consoleText())) {
       throw new Error('The ecall notice does not say the hardware lacks support');
     }
-    await win.loadExample('dip_led');
-    win.clearLog();
-    win.assembleOnly();
+    await win.rvsimTest.loadExample('dip_led');
+    win.rvsimTest.clearLog();
+    win.rvsimTest.assembleOnly();
     if (/uses ecall/.test(consoleText())) {
       throw new Error('ecall notice fired for a program that does not use ecall');
     }
     // And the source itself carries the warning.
-    await win.loadExample('fib');
-    if (!/ecall is a simulator convenience/.test(win.editor.value)) {
+    await win.rvsimTest.loadExample('fib');
+    if (!/ecall is a simulator convenience/.test(win.rvsimTest.editor.value)) {
       throw new Error('The fib example lost its ecall note');
     }
     console.log('ecall is flagged in the source and once per assemble');
@@ -523,17 +522,17 @@ setTimeout(async () => {
     //     thing twice. PC and the instruction count live in the readout, so a
     //     step message says what the step DID, not what the counters show.
     console.log('\n[13] Testing status message / metrics readout de-duplication...');
-    await win.loadExample('fib');
-    win.assembleOnly();
+    await win.rvsimTest.loadExample('fib');
+    win.rvsimTest.assembleOnly();
     const statusOf = () => doc.getElementById('statusBar').textContent;
     const statsOf  = () => doc.getElementById('statsBar').textContent;
 
-    for (let i = 0; i < 4; i++) win.stepOnce();
+    for (let i = 0; i < 4; i++) win.rvsimTest.stepOnce();
     if (/PC\s*[:=]/i.test(statusOf())) {
       throw new Error('Step status repeats the PC that the metrics readout already shows: ' + statusOf());
     }
     if (!/PC:/.test(statsOf())) throw new Error('The metrics readout lost the PC');
-    win.stepBack();
+    win.rvsimTest.stepBack();
     if (/PC\s*[:=]/i.test(statusOf())) {
       throw new Error('Back-step status repeats the PC: ' + statusOf());
     }
@@ -546,11 +545,11 @@ setTimeout(async () => {
     // console rather than being repeated in the status bar.
     // Selecting circle_accel sets the code segment from its row in
     // examples/index.txt, so it fits; the overflow is forced by shrinking it.
-    await win.loadExample('circle_accel');
+    await win.rvsimTest.loadExample('circle_accel');
     { const el = doc.getElementById('ms-codesize'); el.value = '0x100'; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); }
-    win.eval('applyAndCloseSettings()');
-    win.clearLog();
-    win.assembleOnly();
+    win.eval("window.rvsimTest.applyAndCloseSettings()");
+    win.rvsimTest.clearLog();
+    win.rvsimTest.assembleOnly();
     const overflowLine = [...doc.querySelectorAll('#console div')].map(d => d.textContent)
       .find(t => /over the .* Code segment/.test(t)) || '';
     if (!overflowLine) throw new Error('No code-overflow warning for circle_accel');
@@ -578,12 +577,12 @@ setTimeout(async () => {
     if (!/start here/.test(asmMenuBefore)) {
       throw new Error('The ASM Example menu does not mark a starting point: ' + asmMenuBefore);
     }
-    win.setLanguageMode('c');
+    win.rvsimTest.setLanguageMode('c');
     const cMenu = menuText();
     if (!/start here/.test(cMenu)) {
       throw new Error('The C Example menu does not mark a starting point: ' + cMenu);
     }
-    win.setLanguageMode('asm');
+    win.rvsimTest.setLanguageMode('asm');
     if (menuText() !== asmMenuBefore) {
       throw new Error('The ASM Example menu changed across a language round-trip:\n' +
         '  before: ' + asmMenuBefore + '\n  after:  ' + menuText());
@@ -602,13 +601,13 @@ setTimeout(async () => {
     //     escaper has to survive an attribute. Both are silent when wrong:
     //     `sym+1f` would resolve to `sym+1`, and a raw quote ends an attribute early.
     console.log('\n[15] Testing symbol-offset numbers and HTML attribute escaping...');
-    win.setLanguageMode('asm');
+    win.rvsimTest.setLanguageMode('asm');
     const asmSym = (expr) => {
-      win.clearLog();
-      win.editor.value = '.data\nmsg: .word 1,2,3,4,5,6,7,8,9,10\n.text\nmain:\n    la t0, ' + expr + '\n';
-      try { win.assembleOnly(); } catch (e) { /* surfaced in the console */ }
-      if (!win.eval('program.assembled')) return null;
-      const rows = win.eval('JSON.stringify(program.machineCode.map(m => ({a: m.address >>> 0, n: m.native})))');
+      win.rvsimTest.clearLog();
+      win.rvsimTest.editor.value = '.data\nmsg: .word 1,2,3,4,5,6,7,8,9,10\n.text\nmain:\n    la t0, ' + expr + '\n';
+      try { win.rvsimTest.assembleOnly(); } catch (e) { /* surfaced in the console */ }
+      if (!win.eval("window.rvsimTest.program.assembled")) return null;
+      const rows = win.eval("JSON.stringify(window.rvsimTest.program.machineCode.map(m => ({a: m.address >>> 0, n: m.native})))");
       const parsed = JSON.parse(rows);
       const hi = parsed.find(r => /^auipc/.test(r.n || ''));
       const lo = parsed.find(r => /^addi/.test(r.n || ''));
@@ -644,11 +643,11 @@ setTimeout(async () => {
     // would take back. For `la` that is the auipc's 20-bit field, not the
     // address it stands for, which is well outside what auipc encodes.
     const nativesOf = (src) => {
-      win.clearLog();
-      win.editor.value = src;
-      try { win.assembleOnly(); } catch (e) { /* surfaced in the console */ }
-      if (!win.eval('program.assembled')) throw new Error('did not assemble: ' + src);
-      return win.eval('program.machineCode').filter(m => m.native).map(m => m.native);
+      win.rvsimTest.clearLog();
+      win.rvsimTest.editor.value = src;
+      try { win.rvsimTest.assembleOnly(); } catch (e) { /* surfaced in the console */ }
+      if (!win.eval("window.rvsimTest.program.assembled")) throw new Error('did not assemble: ' + src);
+      return win.eval("window.rvsimTest.program.machineCode").filter(m => m.native).map(m => m.native);
     };
     const pseudoSources = [
       '.data\nmsg: .word 1\n.text\nmain:\n    la t0, msg\n',
@@ -666,7 +665,7 @@ setTimeout(async () => {
     }
     console.log('la / call / tail print operands the assembler takes back unchanged');
 
-    const esc = win.eval('escapeHtml');
+    const esc = win.eval("window.rvsimTest.escapeHtml");
     const escaped = esc('a"b\'c<d>e&f');
     for (const [ch, ent] of [['"', '&quot;'], ["'", '&#39;'], ['<', '&lt;'], ['>', '&gt;'], ['&', '&amp;']]) {
       if (!escaped.includes(ent)) {
@@ -690,19 +689,19 @@ setTimeout(async () => {
     //     a wrong number and nothing on screen to say so.
     console.log('\n[16] Testing assembler, execution and edit-field corner cases...');
     const assembleSrc = (src) => {
-      win.clearLog();
-      win.editor.value = src;
-      try { win.assembleOnly(); } catch (e) { /* surfaced in the console */ }
-      return !!win.eval('program.assembled');
+      win.rvsimTest.clearLog();
+      win.rvsimTest.editor.value = src;
+      try { win.rvsimTest.assembleOnly(); } catch (e) { /* surfaced in the console */ }
+      return !!win.eval("window.rvsimTest.program.assembled");
     };
     // Steps until the PC reaches `halt`, so an `li` or `la` that expands to
     // two instructions cannot leave the check reading a register early.
     const runToHalt = (src) => {
       if (!assembleSrc(src)) throw new Error('did not assemble: ' + src);
-      const halt = win.eval('program.labels.halt');
-      for (let n = 0; n < 200 && win.eval('cpu.pc') !== halt; n++) win.stepOnce();
-      if (win.eval('cpu.pc') !== halt) throw new Error('never reached halt: ' + src);
-      return (r) => win.eval(`cpu.regs[${r}]`);
+      const halt = win.eval("window.rvsimTest.program.labels.halt");
+      for (let n = 0; n < 200 && win.eval("window.rvsimTest.cpu.pc") !== halt; n++) win.rvsimTest.stepOnce();
+      if (win.eval("window.rvsimTest.cpu.pc") !== halt) throw new Error('never reached halt: ' + src);
+      return (r) => win.rvsimTest.cpu.regs[r];
     };
 
     // %lo of an address with bit 31 set must wrap to 32 bits, not come out 2**32 too large.
@@ -731,7 +730,7 @@ setTimeout(async () => {
     }
     // .space takes a hex size (parseInt(..., 10) of "0x10" would reserve nothing).
     assembleSrc('.data\nbuf: .space 0x10\nafter: .word 1\n.text\nmain: j main\n');
-    if (win.eval('program.labels.after - program.labels.buf') !== 16) {
+    if (win.eval("window.rvsimTest.program.labels.after - window.rvsimTest.program.labels.buf") !== 16) {
       throw new Error('.space 0x10 did not reserve 16 bytes');
     }
     console.log('%lo, li, data continuation and .space verified');
@@ -774,8 +773,8 @@ setTimeout(async () => {
       throw new Error(`fcvt.s.wu of 0xffffffff then back gave ${reg(15)}; it was read as signed`);
     }
     const fcvtWords = nativesOf('.text\nmain: fcvt.wu.s a0, fa0\n    fcvt.w.d a0, fa0\n').length;
-    const enc = win.eval('JSON.stringify(program.machineCode.filter(m => m.bytes).map(m => ' +
-      '(m.bytes[0] | m.bytes[1] << 8 | m.bytes[2] << 16 | m.bytes[3] << 24) >>> 0))');
+    const enc = JSON.stringify(win.rvsimTest.program.machineCode.filter(m => m.bytes).map(m =>
+      (m.bytes[0] | m.bytes[1] << 8 | m.bytes[2] << 16 | m.bytes[3] << 24) >>> 0));
     const [wus, wd] = JSON.parse(enc);
     if (fcvtWords !== 2 || wus === wd || wus !== 0xc0157553) {
       throw new Error(`fcvt.wu.s encoded as 0x${wus.toString(16)} (fcvt.w.d is 0x${wd.toString(16)})`);
@@ -785,23 +784,23 @@ setTimeout(async () => {
     // Editing a7 in the Registers panel must not touch an FP double register,
     // and the edit popup reads a decimal as decimal, not hex.
     assembleSrc('.text\nmain: j main\n');
-    win.eval('dregs[1] = 1.5');
+    win.eval("window.rvsimTest.dregs[1] = 1.5");
     const a7Cell = doc.querySelector('#regBody tr:nth-child(18) td[data-type="hex"]');
-    win.startRegEdit(a7Cell);
+    win.rvsimTest.startRegEdit(a7Cell);
     a7Cell.textContent = '5';
-    win.eval('commitRegEdit')(a7Cell);
-    if (win.eval('cpu.regs[17]') !== 5 || win.eval('dregs[1]') !== 1.5) {
-      throw new Error(`editing a7 left a7=${win.eval('cpu.regs[17]')}, dregs[1]=${win.eval('dregs[1]')}`);
+    win.eval("window.rvsimTest.commitRegEdit")(a7Cell);
+    if (win.eval("window.rvsimTest.cpu.regs[17]") !== 5 || win.eval("window.rvsimTest.dregs[1]") !== 1.5) {
+      throw new Error(`editing a7 left a7=${win.eval("window.rvsimTest.cpu.regs[17]")}, dregs[1]=${win.eval("window.rvsimTest.dregs[1]")}`);
     }
-    const commitModal = win.eval('commitRegEditModal');
+    const commitModal = win.eval("window.rvsimTest.commitRegEditModal");
     for (const [typed, want] of [['42', 42], ['-1', -1], ['0x2a', 42], ['ff', 255]]) {
       commitModal(5, typed);
-      if (win.eval('cpu.regs[5]') !== want) {
-        throw new Error(`the register popup read "${typed}" as ${win.eval('cpu.regs[5]')}, not ${want}`);
+      if (win.eval("window.rvsimTest.cpu.regs[5]") !== want) {
+        throw new Error(`the register popup read "${typed}" as ${win.eval("window.rvsimTest.cpu.regs[5]")}, not ${want}`);
       }
     }
     commitModal(5, '0x1ffffffff');
-    if (win.eval('cpu.regs[5]') !== 255) throw new Error('the register popup accepted a 33-bit value');
+    if (win.eval("window.rvsimTest.cpu.regs[5]") !== 255) throw new Error('the register popup accepted a 33-bit value');
     console.log('register edits touch only the register, and read decimal as decimal');
     console.log('✅ Assembler, execution and edit-field corner cases verified!');
 
@@ -809,8 +808,7 @@ setTimeout(async () => {
     console.log('\n[17] Testing encodings, the FP register file, atomics and MMIO edges...');
     const words = (src) => {
       if (!assembleSrc(src)) throw new Error('did not assemble: ' + src);
-      return JSON.parse(win.eval('JSON.stringify(program.machineCode.filter(m => m.bytes && m.address < layout.dataBase)' +
-        '.map(m => (m.bytes[0] | m.bytes[1] << 8 | m.bytes[2] << 16 | m.bytes[3] << 24) >>> 0))'));
+      return JSON.parse(win.eval("JSON.stringify(window.rvsimTest.program.machineCode.filter(m => m.bytes && m.address < window.rvsimTest.layout.dataBase).map(m => (m.bytes[0] | m.bytes[1] << 8 | m.bytes[2] << 16 | m.bytes[3] << 24) >>> 0))"));
     };
     // Every mnemonic in the instruction table, plus the optional operand
     // forms, against what GNU as encodes (gnu_encodings.json says how it was
@@ -826,7 +824,7 @@ setTimeout(async () => {
     // The shipped DIP_to_LED image was built by RARS; ours has to match it word for word.
     const rarsImage = fs.readFileSync(path.resolve(__dirname, 'AA_IROM_DIP_to_LED.mem'), 'utf8')
       .split('\n').map(l => l.trim()).filter(Boolean).map(l => parseInt(l, 16));
-    const ours = words(win.eval('BAKED_ASM_EXAMPLE'));
+    const ours = words(win.eval("window.rvsimTest.BAKED_ASM_EXAMPLE"));
     if (JSON.stringify(ours) !== JSON.stringify(rarsImage)) {
       throw new Error('DIP_to_LED does not assemble to the RARS image in AA_IROM_DIP_to_LED.mem');
     }
@@ -836,7 +834,7 @@ setTimeout(async () => {
     if (reg(10) !== 7) throw new Error('call to a function 12 bytes away never reached it');
     // la/call/tail rows get the immediate readings every other row has.
     assembleSrc('.data\nmsg: .word 1\n.text\nmain: la t0, msg\n    call main\n');
-    const marked = win.eval('program.machineCode.filter(m => m.isPseudo && m.imm).length');
+    const marked = win.eval("window.rvsimTest.program.machineCode.filter(m => m.isPseudo && m.imm).length");
     if (marked !== 4) throw new Error(`${marked} of la/call's four rows carry immediate readings`);
     // A label is an address: li with one is always lui + addi, in both passes.
     if (words('.text\nmain: li t0, later\nlater: nop\n').length !== 3) {
@@ -866,24 +864,24 @@ setTimeout(async () => {
     // 0xFFFF0000 read back as UART_RX_VALID, not as whatever was stored there.
     assembleSrc('.text\nmain: li t0, 0xFFFEFFFE\n    li t1, 0x00AB1234\n    sw t1, 0(t0)\n' +
                 '    lw a0, 0(t0)\nhalt: j halt\n');
-    win.eval('uart.rxFull = true; uart.rxByte = 0x41');
-    for (let n = 0; n < 12 && win.eval('cpu.pc') !== win.eval('program.labels.halt'); n++) win.stepOnce();
-    if ((win.eval('cpu.regs[10]') >>> 0) !== 0x00011234) {
-      throw new Error(`a straddling lw read 0x${(win.eval('cpu.regs[10]') >>> 0).toString(16)}, expected ` +
+    win.eval("window.rvsimTest.uart.rxFull = true; window.rvsimTest.uart.rxByte = 0x41");
+    for (let n = 0; n < 12 && win.eval("window.rvsimTest.cpu.pc") !== win.eval("window.rvsimTest.program.labels.halt"); n++) win.rvsimTest.stepOnce();
+    if ((win.eval("window.rvsimTest.cpu.regs[10]") >>> 0) !== 0x00011234) {
+      throw new Error(`a straddling lw read 0x${(win.eval("window.rvsimTest.cpu.regs[10]") >>> 0).toString(16)}, expected ` +
         'the stored low half and RX_VALID = 1 above it');
     }
-    const unmapped = win.eval('mmioReadOnlyMessage(0xFFFF0050)');
-    if (!unmapped || win.eval('mmioReadOnlyMessage(0xFFFF0065)') === null) {
+    const unmapped = win.eval("window.rvsimTest.mmioReadOnlyMessage(0xFFFF0050)");
+    if (!unmapped || win.eval("window.rvsimTest.mmioReadOnlyMessage(0xFFFF0065)") === null) {
       throw new Error('an unmapped MMIO word, or a byte inside DIP, was offered for editing');
     }
-    if (win.eval('mmioReadOnlyMessage(0xFFFF0061)') !== null) {
+    if (win.eval("window.rvsimTest.mmioReadOnlyMessage(0xFFFF0061)") !== null) {
       throw new Error('a byte of the LED register was refused as read-only');
     }
     // Typing into OLED DATA after a present is the user, not a program race.
     assembleSrc('.text\nmain: li t0, 0xFFFF002C\n    li t1, 8\n    sw t1, 0(t0)\nhalt: j halt\n');
-    for (let n = 0; n < 6; n++) win.stepOnce();
-    win.clearLog();
-    win.eval('writeMemFromPanel')(0xFFFF0028, 0xFF, 1);
+    for (let n = 0; n < 6; n++) win.rvsimTest.stepOnce();
+    win.rvsimTest.clearLog();
+    win.eval("window.rvsimTest.writeMemFromPanel")(0xFFFF0028, 0xFF, 1);
     if (/OLED: pixels were written after a present/.test(doc.getElementById('console').textContent)) {
       throw new Error('a Memory-panel edit raised the OLED race warning');
     }
@@ -900,17 +898,17 @@ setTimeout(async () => {
       input.dispatchEvent(new win.Event('change', { bubbles: true }));   // as a browser's does
       for (let t = 0; t < 100 && !doc.getElementById('console').textContent.includes(name); t++) await new Promise(r => setTimeout(r, 20));
     };
-    win.setLanguageMode('asm');
-    win.clearLog();
+    win.rvsimTest.setLanguageMode('asm');
+    win.rvsimTest.clearLog();
     await openFile('opened.s', '.text\nmain: addi t0, zero, 7\nhalt: j halt\n');
-    if (!win.editor.value.includes('addi t0, zero, 7')) throw new Error('an opened .s file did not reach the editor');
-    if (!win.eval('program.assembled')) throw new Error('an opened .s file was not assembled');
-    const filesBefore = win.eval('hdlSources.files.length');
-    win.clearLog();
+    if (!win.rvsimTest.editor.value.includes('addi t0, zero, 7')) throw new Error('an opened .s file did not reach the editor');
+    if (!win.eval("window.rvsimTest.program.assembled")) throw new Error('an opened .s file was not assembled');
+    const filesBefore = win.eval("window.rvsimTest.hdlSources.files.length");
+    win.rvsimTest.clearLog();
     await openFile('opened.v', 'module opened(input a, output b); assign b = a; endmodule\n');
-    if (win.eval('hdlSources.files.length') !== filesBefore + 1 || !win.eval("hdlSources.files.some(f => f.name === 'opened.v')"))
+    if (win.eval("window.rvsimTest.hdlSources.files.length") !== filesBefore + 1 || !win.eval("window.rvsimTest.hdlSources.files.some(f => f.name === 'opened.v')"))
       throw new Error('an opened .v file did not reach the HDL sources');
-    if (win.editor.value.includes('module opened')) throw new Error('an opened .v file was put in the editor');
+    if (win.rvsimTest.editor.value.includes('module opened')) throw new Error('an opened .v file was put in the editor');
     console.log('✅ Opening a file: a program goes to the editor, a Verilog source to the HDL sources');
 
     console.log('\n===========================================================');

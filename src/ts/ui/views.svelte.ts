@@ -36,8 +36,8 @@ const measurements = new Map<string, () => () => void>();
 const afterFlush = new Map<string, () => void>();
 const deferred = new Set<ViewName>();
 
-// A public action still returns with fresh DOM. Nested actions only flush
-// once; geometry reads wait until Svelte has rendered the final models.
+// Synchronous actions return with fresh DOM. Nested actions share a flush;
+// geometry reads wait until Svelte has rendered the final models.
 export function batchViews<T>(action: () => T): T {
   batchDepth++;
   try { return action(); }
@@ -90,11 +90,9 @@ export function redrawDeferred(view: ViewName) {
   if (frame === null) frame = requestAnimationFrame(() => { frame = null; flushViews(); });
 }
 
-// Redraws the view before returning, so that a caller (and a test) reading
-// its elements next sees them up to date. Called from within Svelte's own
-// update (a component's effect, as when a strip is mounted), it only marks
-// the view: flushing there would re-enter the update, which goes on to
-// draw it anyway.
+// Marks a view and flushes it before returning, except inside an action
+// batch or Svelte effect. The outermost batch flushes its updates together;
+// an effect leaves rendering to Svelte to avoid re-entering its update.
 export function redraw(view: ViewName) {
   deferred.delete(view);
   // Untracked, or an effect that redraws would depend on what it changes.

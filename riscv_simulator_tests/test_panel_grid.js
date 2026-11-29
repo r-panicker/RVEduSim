@@ -11,10 +11,9 @@ const dom = new JSDOM(html, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -100,19 +99,19 @@ setTimeout(() => {
 
     // The page booted with jsdom's default width and the stored layout; set
     // the dock up again for the wide viewport and empty storage above.
-    try { win.initPanelDock(); console.log('[bootstrap] initPanelDock OK'); }
+    try { win.rvsimTest.initPanelDock(); console.log('[bootstrap] initPanelDock OK'); }
     catch (e) { console.log('[bootstrap] initPanelDock THREW:', e.message); }
     // Force re-apply now that the dock state is initialised.
-    try { win.applyPanelDock(); console.log('[bootstrap] applyPanelDock OK'); }
+    try { win.rvsimTest.applyPanelDock(); console.log('[bootstrap] applyPanelDock OK'); }
     catch (e) { console.log('[bootstrap] applyPanelDock THREW:', e.message); }
-    console.log('[debug] innerWidth =', win.innerWidth, '| panelDock =', !!win.panelDock, '| dockUsesTwoColumns =', win.dockUsesTwoColumns());
-    console.log('[debug] registers visible =', win.panelDock && win.panelDock.registers.visible);
+    console.log('[debug] innerWidth =', win.innerWidth, '| panelDock =', !!win.rvsimTest.panelDock, '| dockUsesTwoColumns =', win.rvsimTest.dockUsesTwoColumns());
+    console.log('[debug] registers visible =', win.rvsimTest.panelDock && win.rvsimTest.panelDock.registers.visible);
 
     // --- 1. Grid with 4 visible panels ---
     console.log('\n[1] Showing all 4 panels → expect 2×2 grid (2 rows, 2 columns)');
-    win.setPanelVisible('memory', true);
-    win.setPanelVisible('peripherals', true);
-    win.setPanelVisible('disassembly', true);
+    win.rvsimTest.setPanelVisible('memory', true);
+    win.rvsimTest.setPanelVisible('peripherals', true);
+    win.rvsimTest.setPanelVisible('disassembly', true);
 
     const stack = doc.getElementById('panelStack');
     // The grid's rows: the docked panels, grouped by the row the dock put
@@ -164,7 +163,7 @@ setTimeout(() => {
 
     // --- 3. Re-apply preserves dragged column widths ---
     console.log('\n[3] Re-applying dock layout preserves persisted column widths');
-    win.applyPanelDock();
+    win.rvsimTest.applyPanelDock();
     check('Registers width restored from wbasis via flex', doc.getElementById('tab-registers').style.flex === '0 1 540px');
     check('Memory width restored from wbasis via flex', doc.getElementById('tab-memory').style.flex === '0 1 420px');
 
@@ -185,8 +184,8 @@ setTimeout(() => {
     check('Row heights persisted to localStorage', Array.isArray(saved2.rowHeights) && saved2.rowHeights[0] === 310);
     check('Row heights persisted in localStorage payload', saved2.rowHeights[0] === 310);
 
-    win.setPanelVisible('peripherals', false);
-    win.setPanelVisible('disassembly', false);
+    win.rvsimTest.setPanelVisible('peripherals', false);
+    win.rvsimTest.setPanelVisible('disassembly', false);
     const rows2 = gridRows();
     const hSpl2 = stack.querySelectorAll('.panel-hsplitter');
     const vSpl2 = stack.querySelectorAll('.panel-vsplitter');
@@ -205,7 +204,7 @@ setTimeout(() => {
 
     // --- 6. 3 visible panels → still 2×2 (2+1) grid; row-2 lone panel spans full width ---
     console.log('\n[6] Showing 3 panels → 2×2 grid; row-2 lone panel spans full width');
-    win.setPanelVisible('peripherals', true);
+    win.rvsimTest.setPanelVisible('peripherals', true);
     const rows3 = gridRows();
     check('3 panels → exactly 2 rows', rows3.length === 2);
     check('Row 1 has 2 panels', rows3[0] && rows3[0].length === 2);
@@ -221,8 +220,8 @@ setTimeout(() => {
     dockState.peripherals.wbasis = 300;
     dockState.rowHeights = [333, 167];
     win.localStorage.setItem('rvsim.panelDock.v1', JSON.stringify(dockState));
-    win.initPanelDock();
-    win.applyPanelDock();
+    win.rvsimTest.initPanelDock();
+    win.rvsimTest.applyPanelDock();
     const rows3b = gridRows();
     check('Saved row heights are read back on load', rows3b[0] && rows3b[0].every(el => el.style.height === '333px'));
     const lonePanelB = rows3b[1] && rows3b[1][0];
@@ -234,12 +233,12 @@ setTimeout(() => {
     const dockState2 = JSON.parse(win.localStorage.getItem('rvsim.panelDock.v1'));
     dockState2.peripherals.wbasis = 0;
     win.localStorage.setItem('rvsim.panelDock.v1', JSON.stringify(dockState2));
-    win.initPanelDock();
-    win.applyPanelDock();
+    win.rvsimTest.initPanelDock();
+    win.rvsimTest.applyPanelDock();
 
     // --- 7. Double-click splitters evens out ---
     console.log('\n[7] Double-click on splitters resets widths/heights');
-    win.setPanelVisible('disassembly', true);
+    win.rvsimTest.setPanelVisible('disassembly', true);
     const hsp7 = stack.querySelector('.panel-hsplitter');
     hsp7.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true }));
     const saved3 = JSON.parse(win.localStorage.getItem('rvsim.panelDock.v1'));
@@ -252,7 +251,7 @@ setTimeout(() => {
     // --- 8. Mobile fallback (≤800px) → no grid, no splitters ---
     console.log('\n[8] Narrow viewport (≤800px) → grid disabled, splitters hidden');
     win.innerWidth = 700;
-    win.applyPanelDock();
+    win.rvsimTest.applyPanelDock();
     const rowsM = gridRows();
     const hSplM = stack.querySelectorAll('.panel-hsplitter');
     const vSplM = stack.querySelectorAll('.panel-vsplitter');
@@ -281,7 +280,7 @@ setTimeout(() => {
 
     // Switching mobile tab does NOT touch persisted desktop visibility.
     const beforeSwitch = JSON.parse(win.localStorage.getItem('rvsim.panelDock.v1'));
-    win.setMobileTab('peripherals');
+    win.rvsimTest.setMobileTab('peripherals');
     const mobActive2 = Array.from(stack.querySelectorAll('.tab-content.panel-mobile-active'));
     check('Mobile tab switches to peripherals', mobActive2.length === 1 && mobActive2[0].id === 'tab-peripherals');
     const afterSwitch = JSON.parse(win.localStorage.getItem('rvsim.panelDock.v1'));
@@ -290,7 +289,7 @@ setTimeout(() => {
 
     // Going back to a wide viewport restores the 2×2 grid (all visible).
     win.innerWidth = 1400;
-    win.applyPanelDock();
+    win.rvsimTest.applyPanelDock();
     const rowsBack = gridRows();
     check('Wide viewport restores the 2×2 grid', rowsBack.length === 2);
     check('No .panel-mobile-active leftover on desktop', stack.querySelectorAll('.panel-mobile-active').length === 0);
@@ -298,14 +297,14 @@ setTimeout(() => {
     // --- 9b. All panels hidden + mobile → the tabbed view still shows a tab ---
     console.log('\n[9b] All panels hidden on mobile → tabbed view shows exactly one');
     // Hide every panel (persists an all-hidden desktop layout).
-    ['registers', 'memory', 'peripherals', 'disassembly'].forEach(n => win.setPanelVisible(n, false));
+    ['registers', 'memory', 'peripherals', 'disassembly'].forEach(n => win.rvsimTest.setPanelVisible(n, false));
     const hiddenSaved = JSON.parse(win.localStorage.getItem('rvsim.panelDock.v1'));
     check('All four panels are hidden (persisted)', ['registers', 'memory', 'peripherals', 'disassembly'].every(n => !hiddenSaved[n].visible));
     // Desktop with all hidden shows the empty hint.
     check('Desktop all-hidden shows the empty hint', stack.classList.contains('is-empty'));
     // Switch to mobile width: the active tab still renders, matching its chip.
     win.innerWidth = 700;
-    win.applyPanelDock();
+    win.rvsimTest.applyPanelDock();
     const mobActiveAllHidden = Array.from(stack.querySelectorAll('.tab-content.panel-mobile-active'));
     check('Mobile all-hidden shows exactly one panel (registers fallback)', mobActiveAllHidden.length === 1 && mobActiveAllHidden[0].id === 'tab-registers');
     const chipAllHidden = Array.from(doc.querySelectorAll('.tab-bar button.active'));
@@ -321,7 +320,7 @@ setTimeout(() => {
     check('Tapping a mobile chip switches the shown tab', mobActiveAfterTap.length === 1 && mobActiveAfterTap[0].id === 'tab-memory');
     // Returning to desktop keeps the (single visible) persisted layout.
     win.innerWidth = 1400;
-    win.applyPanelDock();
+    win.rvsimTest.applyPanelDock();
     const rowsBack2 = gridRows();
     check('Desktop after mobile tap keeps 1 visible panel (no grid)', rowsBack2.length === 0);
     check('Desktop after mobile tap shows NO empty hint (memory is docked)', !stack.classList.contains('is-empty'));
@@ -343,7 +342,7 @@ setTimeout(() => {
     check('Main splitter far-left drag clamps dock width (≤1034px at 1400px viewport)', Number.isFinite(clampedW) && clampedW <= 1034);
     check('Main splitter clamp keeps the editor ≥360px', Number.isFinite(clampedW) && (1400 - clampedW) >= 360);
     // Resize re-clamp: simulate shrinking the window after a wide drag.
-    win.setDockWidth(1280); // stale wide value
+    win.rvsimTest.setDockWidth(1280); // stale wide value
     win.innerWidth = 1000;
     win.dispatchEvent(new win.Event('resize'));
     const reClamped = parseFloat(rightPanel.style.width);
@@ -355,7 +354,7 @@ setTimeout(() => {
     rightPanel.style.width = '500px';
     rightPanel.style.minWidth = '';
     rightPanel.style.maxWidth = '';
-    win.applyPanelDock();
+    win.rvsimTest.applyPanelDock();
     const afterRelayout = parseFloat(rightPanel.style.width);
     // The 50% target is 700px at this viewport; applyPanelDock must NOT force the
     // width back up to 700px (that would move the panels area left / leave blank
@@ -375,11 +374,11 @@ setTimeout(() => {
     // --- 12. Row-fit clamp: persisted column widths never overflow the dock ---
     console.log('\\n[12] Row-fit clamp scales oversized persisted column widths');
     // Show all 4 panels → 2×2 grid with the dock at 50% (700px).
-    ['registers', 'memory', 'peripherals', 'disassembly'].forEach(n => win.setPanelVisible(n, true));
+    ['registers', 'memory', 'peripherals', 'disassembly'].forEach(n => win.rvsimTest.setPanelVisible(n, true));
     const rp12 = doc.querySelector('.right-panel');
     rp12.style.width = '700px';
     win.innerWidth = 1400;
-    win.applyPanelDock();
+    win.rvsimTest.applyPanelDock();
     // jsdom has no layout (clientWidth = 0), so the clamp is normally skipped.
     // Mock the dock width so the row-fit clamp has a real target to check against.
     Object.defineProperty(rp12, 'clientWidth', { configurable: true, value: 700 });
@@ -389,8 +388,8 @@ setTimeout(() => {
     dock12.registers.wbasis = 600;
     dock12.memory.wbasis = 500; // 600 + 6 + 500 = 1106 > 700 → must be scaled
     win.localStorage.setItem('rvsim.panelDock.v1', JSON.stringify(dock12));
-    win.initPanelDock();
-    win.applyPanelDock();
+    win.rvsimTest.initPanelDock();
+    win.rvsimTest.applyPanelDock();
     const saved12 = JSON.parse(win.localStorage.getItem('rvsim.panelDock.v1'));
     const row12Total = saved12.registers.wbasis + saved12.memory.wbasis;
     check('Oversized row basis is scaled down to fit the dock', row12Total + 6 <= 700);
@@ -406,8 +405,8 @@ setTimeout(() => {
     dock12b.registers.wbasis = 300;
     dock12b.memory.wbasis = 200; // 300 + 6 + 200 = 506 ≤ 700 → no scaling
     win.localStorage.setItem('rvsim.panelDock.v1', JSON.stringify(dock12b));
-    win.initPanelDock();
-    win.applyPanelDock();
+    win.rvsimTest.initPanelDock();
+    win.rvsimTest.applyPanelDock();
     const saved12b = JSON.parse(win.localStorage.getItem('rvsim.panelDock.v1'));
     check('A fitting row is left untouched', saved12b.registers.wbasis === 300 && saved12b.memory.wbasis === 200);
 
@@ -441,8 +440,8 @@ setTimeout(() => {
     dock14.registers.wbasis = 300;
     dock14.memory.wbasis = 200; // 300 + 6 + 200 = 506 ≤ 700 → no clamp
     win.localStorage.setItem('rvsim.panelDock.v1', JSON.stringify(dock14));
-    win.initPanelDock();
-    win.applyPanelDock();
+    win.rvsimTest.initPanelDock();
+    win.rvsimTest.applyPanelDock();
     const hsp14 = stack.querySelector('.panel-hsplitter');
     const left14 = hsp14.previousElementSibling, right14 = hsp14.nextElementSibling;
     // Read the exact flex-basis applied to the DOM by applyPanelDock.
@@ -472,7 +471,7 @@ setTimeout(() => {
     // space on the right, panels shifted left). Wide pairs that fit the dock
     // are persisted, then the main splitter is dragged to a 500px dock, and
     // both pairs must be re-clamped.
-    ['registers', 'memory', 'peripherals', 'disassembly'].forEach(n => win.setPanelVisible(n, true));
+    ['registers', 'memory', 'peripherals', 'disassembly'].forEach(n => win.rvsimTest.setPanelVisible(n, true));
     const rp15 = doc.querySelector('.right-panel');
     rp15.style.width = '1100px';
     Object.defineProperty(rp15, 'clientWidth', { configurable: true, value: 1100 });
@@ -483,8 +482,8 @@ setTimeout(() => {
     dock15.peripherals.wbasis = 600;
     dock15.disassembly.wbasis = 300;     // row 2: 600 + 6 + 300 = 906 ≤ 1100 → fits
     win.localStorage.setItem('rvsim.panelDock.v1', JSON.stringify(dock15));
-    win.initPanelDock();
-    win.applyPanelDock();
+    win.rvsimTest.initPanelDock();
+    win.rvsimTest.applyPanelDock();
     const preDrag15 = JSON.parse(win.localStorage.getItem('rvsim.panelDock.v1'));
     check('Wide pairs are left untouched before the drag (dock is wide enough)',
       preDrag15.registers.wbasis === 540 && preDrag15.memory.wbasis === 420 &&
@@ -516,9 +515,9 @@ setTimeout(() => {
     console.log('\n[16] Intra-panel column-resize handles exist (Registers/Memory/Disassembly, not Peripherals)');
     // Re-init the dock so the resizer listeners are wired for all panels.
     win.innerWidth = 1400;
-    ['registers', 'memory', 'peripherals', 'disassembly'].forEach(n => win.setPanelVisible(n, true));
-    win.initPanelDock();
-    win.updateEditor(); // populate the disassembly table
+    ['registers', 'memory', 'peripherals', 'disassembly'].forEach(n => win.rvsimTest.setPanelVisible(n, true));
+    win.rvsimTest.initPanelDock();
+    win.rvsimTest.updateEditor(); // populate the disassembly table
     const regResizers = doc.querySelectorAll('#tab-registers .col-resizer');
     const memResizers = doc.querySelectorAll('#tab-memory .col-resizer');
     const disResizers = doc.querySelectorAll('#tab-disassembly .col-resizer');
@@ -581,7 +580,7 @@ setTimeout(() => {
     const disBody = doc.querySelector('#tab-disassembly > .panel-body');
     if (disBody && disTbl) {
       Object.defineProperty(disBody, 'clientWidth', { configurable: true, value: 1000 });
-      win.applyPanelColLayout('disassembly');
+      win.rvsimTest.applyPanelColLayout('disassembly');
       const c = disTbl.querySelectorAll('colgroup > col');
       const px = (el) => parseFloat(el.style.width) || 0;
       check('Widening the panel does NOT stretch Addr', px(c[0]) === 94);
@@ -593,14 +592,14 @@ setTimeout(() => {
       // Narrower than the natural total: nothing is crushed, the widths hold
       // at their natural sizes and the table's min-width makes the panel scroll.
       Object.defineProperty(disBody, 'clientWidth', { configurable: true, value: 300 });
-      win.applyPanelColLayout('disassembly');
+      win.rvsimTest.applyPanelColLayout('disassembly');
       check('A too-narrow panel holds the natural widths instead of crushing',
         px(c[0]) === 94 && px(c[1]) === 116 && px(c[2]) === 200 && px(c[3]) === 200);
       check('...and scrolls instead, via the table min-width',
         parseFloat(disTbl.style.minWidth) === 610);
       delete disBody.clientWidth;
       Object.defineProperty(disBody, 'clientWidth', { configurable: true, value: 0 });
-      win.applyPanelColLayout('disassembly');
+      win.rvsimTest.applyPanelColLayout('disassembly');
     } else {
       check('Disassembly panel body available for surplus-distribution check', false);
     }

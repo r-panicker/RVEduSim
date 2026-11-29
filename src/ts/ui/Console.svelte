@@ -2,7 +2,7 @@
   // The console under the editor: the lines log() has written, kept
   // scrolled to the newest.
   import { viewRev } from './views.svelte';
-  import { consoleLines, consoleDropped, saveConsoleLog } from './editor';
+  import { consoleLines, consoleDropped, saveConsoleLog } from "./console";
   import { pageLayout } from './page-layout';
 
   const c = $derived.by(() => { viewRev.console; viewRev.page; return { lines: consoleLines.slice(), dropped: consoleDropped, h: pageLayout.consoleH }; });

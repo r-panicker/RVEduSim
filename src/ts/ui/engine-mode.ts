@@ -1,20 +1,24 @@
 // Switching between the functional and HDL engines, the console's
 // resizable height, and Verilog dropped anywhere on the page.
 
+import { errorMessage } from '../errors';
 import { hdlLog, loadHdlEngine } from '../hdl/engine';
 import { hdlSeek } from '../hdl/seek';
-import { hdlAddFiles, hdlInitFolder, hdlSourcesChanged, updateHdlReadiness } from '../hdl/sources';
+import { hdlAddFiles, hdlInitFolder, hdlSourcesChanged } from '../hdl/sources';
 import { hdlActivity, hdlRec, hdlSources } from '../hdl/state';
 import { cpu, program, run, ui } from '../machine/state';
-import { log, setStatus } from './editor';
-import { highlightCurrentLine, openSettingsModal, refreshSimSettingsScope, updateStats } from './execution';
-import { updateRegisters } from './panels';
-import { resetAll, updateToolbarButtonStates } from './run-control';
-import { hdlInitSimulator, hdlSimulatorName, initWaveDock, initWavePicker, updateWaveAvailability } from './waveform';
+import { log, setStatus } from './console';
 import { byId } from './dom';
+import { highlightCurrentLine } from './execution';
+import { updateHdlReadiness } from './hdl-source-controller';
 import { setConsoleH, setPageMode } from './page-layout';
+import { updateRegisters } from './registers';
+import { resetAll, updateToolbarButtonStates } from './run-control';
+import { openSettingsModal } from './settings';
+import { refreshSimSettingsScope } from './settings-state';
+import { updateStats } from './stats';
 import { redrawToolbar, toolbar } from './toolbar-state';
-import { errorMessage } from '../errors';
+import { hdlInitSimulator, hdlSimulatorName, initWaveDock, initWavePicker, updateWaveAvailability } from './waveform';
 
 export function setSimEngineMode(mode: string) {
   const want = (mode === 'hdl') ? 'hdl' : 'js';
@@ -72,8 +76,8 @@ export function setSimEngineMode(mode: string) {
   updateStats();
   updateHdlReadiness();
   updateWaveAvailability();
-  if (typeof refreshSimSettingsScope === 'function') refreshSimSettingsScope();
-  if (typeof updateToolbarButtonStates === 'function') updateToolbarButtonStates();
+  refreshSimSettingsScope();
+  updateToolbarButtonStates();
 }
 
 // ---- Console height --------------------------------------------------
@@ -99,6 +103,7 @@ export function initConsoleResizer() {
 export function onConsoleResizeStart(e: PointerEvent) {
   const bar = e.currentTarget as HTMLElement;
   const el = byId('console');
+  if (!el) return;
   const startY = e.clientY, startH = el.getBoundingClientRect().height;
   const move = (ev: PointerEvent) => setConsoleHeight(startH + (startY - ev.clientY), false);
   const up = () => {

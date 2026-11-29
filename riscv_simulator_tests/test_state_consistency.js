@@ -35,7 +35,7 @@ function check(label, cond, extra) {
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.txt': 'text/plain',
                 '.asm': 'text/plain', '.c': 'text/plain', '.v': 'text/plain' };
 function serve() {
-  const page = require('../tools/page').inlinePage({ minify: true });
+  const page = require('../tools/page').inlinePage({ testApi: true, minify: true });
   const server = http.createServer((req, res) => {
     const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (name === '/index.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(page); return; }
@@ -59,7 +59,7 @@ function consistencyErrors() {
   const shown = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
   const body = document.body.classList;
   const eq = (what, view, state) => { if (view !== state) out.push(`${what}: shows ${JSON.stringify(view)}, state ${JSON.stringify(state)}`); };
-  const P = window.pipeline, hdl = ui.engine === 'hdl';
+  const P = window.rvsimTest.pipeline, hdl = window.rvsimTest.ui.engine === 'hdl';
 
   // The microarchitecture and the pipeline's settings.
   eq('pipeline.on', P.on, P.arch === 'pipe');
@@ -73,18 +73,18 @@ function consistencyErrors() {
   eq('Settings predictor bits', $('pipeBpBits').value, String(P.predictor.bits));
   eq('Settings predictor entries', $('pipeBpEntries').value, String(P.predictor.entries));
   for (const el of document.querySelectorAll('[data-haz]')) eq('hazard ' + el.dataset.haz, el.checked, !!P.hazards[el.dataset.haz]);
-  for (const k of Object.keys(run.cycleConfig)) if ($('cf-' + k)) eq('cycles ' + k, $('cf-' + k).value, String(run.cycleConfig[k]));
-  eq('body dp-view-timeline', body.contains('dp-view-timeline'), dpView === 'timeline');
-  if (dpView === 'timeline') eq('timeline only when pipelined', P.on, true);
+  for (const k of Object.keys(window.rvsimTest.run.cycleConfig)) if ($('cf-' + k)) eq('cycles ' + k, $('cf-' + k).value, String(window.rvsimTest.run.cycleConfig[k]));
+  eq('body dp-view-timeline', body.contains('dp-view-timeline'), window.rvsimTest.dpView === 'timeline');
+  if (window.rvsimTest.dpView === 'timeline') eq('timeline only when pipelined', P.on, true);
   const svgShown = { single: shown($('dpSvg')), pipe: shown($('dpPipeSvg')), bp: shown($('dpPipeBpSvg')) };
-  if (dpActive() && dpView === 'diagram' && shown($('dpDock'))) {
+  if (window.rvsimTest.dpActive() && window.rvsimTest.dpView === 'diagram' && shown($('dpDock'))) {
     eq('single-cycle diagram shown', svgShown.single, !P.on);
     eq('pipelined diagram shown', svgShown.pipe, P.on && !P.predictor.on);
     eq('pipelined diagram with predictor shown', svgShown.bp, P.on && P.predictor.on);
   }
-  if (dpActive() && dpPanel.enc && program.assembled) eq('encoding column kind', dpPanel.enc.pipe, P.on);
-  if (dpActive() && !P.on && dpModel && !dpModel.pipe && program.assembled) {
-    eq('strip instruction is the PC\'s', ($('dpInstr').textContent.match(/0x[0-9a-f]{8}/) || [''])[0], dpHex(cpu.pc));
+  if (window.rvsimTest.dpActive() && window.rvsimTest.dpPanel.enc && window.rvsimTest.program.assembled) eq('encoding column kind', window.rvsimTest.dpPanel.enc.pipe, P.on);
+  if (window.rvsimTest.dpActive() && !P.on && window.rvsimTest.dpModel && !window.rvsimTest.dpModel.pipe && window.rvsimTest.program.assembled) {
+    eq('strip instruction is the PC\'s', ($('dpInstr').textContent.match(/0x[0-9a-f]{8}/) || [''])[0], window.rvsimTest.dpHex(window.rvsimTest.cpu.pc));
   }
   const stages = document.querySelectorAll('.cm-pipe-stage').length;
   if (stages) eq('pipeline stages in the editor only when pipelined', P.on && !hdl, true);
@@ -97,78 +97,78 @@ function consistencyErrors() {
   eq('Settings HDL group hidden', $('simGroupHdl').hidden, !hdl);
   eq('toolbar Datapath/Waveform', /Waveform/.test($('btnViz').textContent), hdl);
   if (hdl) eq('datapath strip hidden in HDL mode', shown($('dpDock')) && !body.contains('dp-in-panel'), false);
-  if (shown($('btnHints'))) eq('editor help button', $('btnHints').getAttribute('aria-pressed'), String(editorState.hints));
-  eq('editor help on hovering', !!editorState.hintsCompartment && editorState.hintsCompartment.get(editorState.cm.state).length > 0, editorState.hints);
-  eq('toolbar ASM', $('langBtnAsm').classList.contains('active'), editorState.language === 'asm');
-  eq('toolbar C', $('langBtnC').classList.contains('active'), editorState.language === 'c');
+  if (shown($('btnHints'))) eq('editor help button', $('btnHints').getAttribute('aria-pressed'), String(window.rvsimTest.editorState.hints));
+  eq('editor help on hovering', !!window.rvsimTest.editorState.hintsCompartment && window.rvsimTest.editorState.hintsCompartment.get(window.rvsimTest.editorState.cm.state).length > 0, window.rvsimTest.editorState.hints);
+  eq('toolbar ASM', $('langBtnAsm').classList.contains('active'), window.rvsimTest.editorState.language === 'asm');
+  eq('toolbar C', $('langBtnC').classList.contains('active'), window.rvsimTest.editorState.language === 'c');
 
   // The metrics, from whichever engine.
   const stats = $('statsBar').textContent;
-  const settled = !hdlActivity.running && !run.running;
+  const settled = !window.rvsimTest.hdlActivity.running && !window.rvsimTest.run.running;
   if (settled && document.querySelector('#statsBar .stat-tag')) {
-    if (!stats.includes('Cycles: ' + cpu.totalCycles)) out.push(`stats cycles: "${stats}", state ${cpu.totalCycles}`);
-    if (!stats.includes('Instr: ' + cpu.instructionCount)) out.push(`stats instructions: "${stats}", state ${cpu.instructionCount}`);
-    if (!stats.includes(formatPC())) out.push(`stats PC: "${stats}", state ${formatPC()}`);
+    if (!stats.includes('Cycles: ' + window.rvsimTest.cpu.totalCycles)) out.push(`stats cycles: "${stats}", state ${window.rvsimTest.cpu.totalCycles}`);
+    if (!stats.includes('Instr: ' + window.rvsimTest.cpu.instructionCount)) out.push(`stats instructions: "${stats}", state ${window.rvsimTest.cpu.instructionCount}`);
+    if (!stats.includes(window.rvsimTest.formatPC())) out.push(`stats PC: "${stats}", state ${window.rvsimTest.formatPC()}`);
     const tag = document.querySelector('#statsBar .stat-tag').textContent;
     eq('stats tag', tag, hdl ? 'hw' : P.on ? 'pipe' : P.arch === 'multi' ? 'multi' : 'single');
   }
   // The waveform's Cycle box follows the recording while it is not typed in.
   const box = $('waveCycleInput');
-  if (hdl && settled && box && shown(box) && document.activeElement !== box && box.value !== '' && hdlRec.trace) {
-    eq('waveform Cycle box', box.value, String(hdlCurrentCycle()));
+  if (hdl && settled && box && shown(box) && document.activeElement !== box && box.value !== '' && window.rvsimTest.hdlRec.trace) {
+    eq('waveform Cycle box', box.value, String(window.rvsimTest.hdlCurrentCycle()));
   }
   eq('Run button while running', /Pause/.test($('runPauseBtn').textContent),
-    hdl ? !!(hdlActivity.play || hdlActivity.live || hdlActivity.chunked) : !!run.running);
+    hdl ? !!(window.rvsimTest.hdlActivity.play || window.rvsimTest.hdlActivity.live || window.rvsimTest.hdlActivity.chunked) : !!window.rvsimTest.run.running);
 
   // The clock and the rest of Settings.
-  eq('clock CLK_DIV_BITS', document.querySelector('[data-clk="div"]').value, String(clock.divBits));
-  eq('clock frequency', document.querySelector('[data-clk="hz"]').textContent, fmtHz(cpuHz()));
-  eq('clock pace', document.querySelector('[data-clk="pace"]').value, clock.pace);
-  eq('statement stepping', $('simStatementStep').checked, !!run.statementStepping);
-  eq('max instructions', $('simMaxInstrPerRun').value, String(run.maxInstructions));
-  eq('compiler', $('godboltCompilerSelect').value, compilerConfig.compiler);
-  eq('optimisation', $('godboltOptSelect').value, compilerConfig.opt);
-  eq('arch flags', $('godboltArchFlags').value, compilerConfig.archFlags);
-  eq('M extension', $('godboltUseM').checked, compilerConfig.useM);
-  eq('HDL trace', $('hdlTrace').checked, hdlConfig.traceEnabled);
-  eq('HDL waveform', $('hdlVcd').checked, hdlConfig.dumpVcd);
-  eq('HDL cross-check', $('hdlCompare').checked, hdlConfig.compareEnabled);
-  eq('HDL cycles', $('hdlCycles').value, String(hdlConfig.cycleBudget));
-  eq('HDL simulator', $('hdlSimulator').value, hdlConfig.simulator);
-  eq('HDL standard', $('hdlGeneration').value, hdlConfig.generation);
-  eq('HDL detail', $('hdlDetail').value, hdlDetailMatch());
+  eq('clock CLK_DIV_BITS', document.querySelector('[data-clk="div"]').value, String(window.rvsimTest.clock.divBits));
+  eq('clock frequency', document.querySelector('[data-clk="hz"]').textContent, window.rvsimTest.fmtHz(window.rvsimTest.cpuHz()));
+  eq('clock pace', document.querySelector('[data-clk="pace"]').value, window.rvsimTest.clock.pace);
+  eq('statement stepping', $('simStatementStep').checked, !!window.rvsimTest.run.statementStepping);
+  eq('max instructions', $('simMaxInstrPerRun').value, String(window.rvsimTest.run.maxInstructions));
+  eq('compiler', $('godboltCompilerSelect').value, window.rvsimTest.compilerConfig.compiler);
+  eq('optimisation', $('godboltOptSelect').value, window.rvsimTest.compilerConfig.opt);
+  eq('arch flags', $('godboltArchFlags').value, window.rvsimTest.compilerConfig.archFlags);
+  eq('M extension', $('godboltUseM').checked, window.rvsimTest.compilerConfig.useM);
+  eq('HDL trace', $('hdlTrace').checked, window.rvsimTest.hdlConfig.traceEnabled);
+  eq('HDL waveform', $('hdlVcd').checked, window.rvsimTest.hdlConfig.dumpVcd);
+  eq('HDL cross-check', $('hdlCompare').checked, window.rvsimTest.hdlConfig.compareEnabled);
+  eq('HDL cycles', $('hdlCycles').value, String(window.rvsimTest.hdlConfig.cycleBudget));
+  eq('HDL simulator', $('hdlSimulator').value, window.rvsimTest.hdlConfig.simulator);
+  eq('HDL standard', $('hdlGeneration').value, window.rvsimTest.hdlConfig.generation);
+  eq('HDL detail', $('hdlDetail').value, window.rvsimTest.hdlDetailMatch());
 
   // The registers, from either engine (in HDL mode, those the recording
   // has seen written).
   if (settled) {
     const rows = document.querySelectorAll('#regBody tr');
     rows.forEach((tr, i) => {
-      if (i > 31 || (hdl && !(hdlRec.regKnown && hdlRec.regKnown[i]))) return;
+      if (i > 31 || (hdl && !(window.rvsimTest.hdlRec.regKnown && window.rvsimTest.hdlRec.regKnown[i]))) return;
       const cell = tr.querySelector('.reg-val');
       if (!cell || document.activeElement === cell) return;
       const shownHex = cell.textContent.replace(/[^0-9a-f]/gi, '').toLowerCase().slice(-8);
-      eq('register x' + i, shownHex, (cpu.regs[i] >>> 0).toString(16).padStart(8, '0'));
+      eq('register x' + i, shownHex, (window.rvsimTest.cpu.regs[i] >>> 0).toString(16).padStart(8, '0'));
     });
   }
 
   // The panel chips: on a phone the tab shown, on a desktop the panels shown.
   for (const chip of document.querySelectorAll('[id^="panelChip-"]')) {
     const name = chip.id.slice(10);
-    const on = dockView.mobile ? mobileTab === name : !!(panelDock[name] && panelDock[name].visible);
+    const on = window.rvsimTest.dockView.mobile ? window.rvsimTest.mobileTab === name : !!(window.rvsimTest.panelDock[name] && window.rvsimTest.panelDock[name].visible);
     eq('panel chip ' + name, chip.classList.contains('active'), on);
   }
 
   // The strips and panels.
-  eq('body wave-open', body.contains('wave-open'), pageMode.waveOpen);
-  eq('body dp-open', body.contains('dp-open'), pageMode.dpOpen);
-  if (!dockView.mobile) {
-    eq('waveform strip shown', shown($('waveDock')), pageMode.waveOpen && hdl);
-    if (!hdl) eq('datapath strip shown', shown($('dpDock')), pageMode.dpOpen);
+  eq('body wave-open', body.contains('wave-open'), window.rvsimTest.pageMode.waveOpen);
+  eq('body dp-open', body.contains('dp-open'), window.rvsimTest.pageMode.dpOpen);
+  if (!window.rvsimTest.dockView.mobile) {
+    eq('waveform strip shown', shown($('waveDock')), window.rvsimTest.pageMode.waveOpen && hdl);
+    if (!hdl) eq('datapath strip shown', shown($('dpDock')), window.rvsimTest.pageMode.dpOpen);
   }
-  eq('body dp-in-panel', body.contains('dp-in-panel'), dockView.mobile);
-  eq('body wave-in-panel', body.contains('wave-in-panel'), dockView.mobile);
-  eq('Datapath/Waveform button lit', $('btnViz').classList.contains('viz-on'), toolbar.viz.shown);
-  eq('example menu', $('exampleSelect').value, toolbar.exampleKey);
+  eq('body dp-in-panel', body.contains('dp-in-panel'), window.rvsimTest.dockView.mobile);
+  eq('body wave-in-panel', body.contains('wave-in-panel'), window.rvsimTest.dockView.mobile);
+  eq('Datapath/Waveform button lit', $('btnViz').classList.contains('viz-on'), window.rvsimTest.toolbar.viz.shown);
+  eq('example menu', $('exampleSelect').value, window.rvsimTest.toolbar.exampleKey);
   return out;
 }
 
@@ -187,7 +187,7 @@ async function playRun(browser, url, spec) {
   page.on('dialog', d => d.dismiss().catch(() => {}));
   const boot = async () => {
     await page.waitForFunction(() => document.body.dataset.booted === '1', null, { timeout: 30000 });
-    await page.evaluate(() => window.exampleIndexReady).catch(() => {});
+    await page.evaluate(() => window.rvsimTest.exampleIndexReady).catch(() => {});
   };
   await page.goto(url);
   await boot();
@@ -196,9 +196,9 @@ async function playRun(browser, url, spec) {
   const log = [];
   const ev = (fn, arg) => page.evaluate(fn, arg);
   const settings = async (tab, fn) => {
-    await ev(t => openSettingsModal(t), tab);
+    await ev(t => window.rvsimTest.openSettingsModal(t), tab);
     await fn();
-    await ev(() => closeSettingsModal());
+    await ev(() => window.rvsimTest.closeSettingsModal());
   };
   const visible = sel => page.locator(sel).first().isVisible().catch(() => false);
   // What covers a control's centre, if anything: the maximised strip covers
@@ -231,16 +231,16 @@ async function playRun(browser, url, spec) {
   // mode, opened from the toolbar or its phone tab), or HDL mode with the
   // processor loaded.
   const toEngine = async e => {
-    if ((await ev(() => ui.engine)) === e) return true;
+    if ((await ev(() => window.rvsimTest.ui.engine)) === e) return true;
     if (!(await clickIf(e === 'hdl' ? '#engBtnHdl' : '#engBtnJs'))) return false;
-    await ev(() => closeSettingsModal());
+    await ev(() => window.rvsimTest.closeSettingsModal());
     return true;
   };
   const openStrip = async () => {
     if (await visible('#dpArch')) return true;
     if (!(await toEngine('js'))) return false;
-    if (!(await ev(() => program.assembled))) await clickIf('#btnAssemble');
-    if (await ev(() => dockView.mobile)) {
+    if (!(await ev(() => window.rvsimTest.program.assembled))) await clickIf('#btnAssemble');
+    if (await ev(() => window.rvsimTest.dockView.mobile)) {
       if (!(await visible('#panelChip-datapath'))) await clickIf('#btnViz');
       await clickIf('#panelChip-datapath');
     } else await clickIf('#btnViz');
@@ -249,13 +249,13 @@ async function playRun(browser, url, spec) {
   };
   const toHdl = async () => {
     if (!(await toEngine('hdl'))) return false;
-    if (!(await ev(() => hdlSources.files.length))) await ev(d => hdlSetSources(d), DESIGN);
+    if (!(await ev(() => window.rvsimTest.hdlSources.files.length))) await ev(d => window.rvsimTest.hdlSetSources(d), DESIGN);
     return true;
   };
 
   const ACTIONS = {
     'Settings: microarchitecture': () => settings('simulator', async () => {
-      if (await ev(() => ui.engine === 'hdl')) return 'skipped (HDL)';
+      if (await ev(() => window.rvsimTest.ui.engine === 'hdl')) return 'skipped (HDL)';
       const v = pick(['single', 'multi', 'pipe']);
       await page.selectOption('#simMicroarch', v);
       return v;
@@ -295,12 +295,12 @@ async function playRun(browser, url, spec) {
     }),
     'Settings: Reset Tab': () => settings(pick(['simulator', 'compiler', 'linker']), async () => {
       await page.click('.c-foot button:has-text("Reset Tab")');
-      return await ev(() => ui.settingsTab);
+      return await ev(() => window.rvsimTest.ui.settingsTab);
     }),
     'engine': async () => {
       const v = pick(['js', 'js', 'hdl']);
       if (!(await clickIf(v === 'hdl' ? '#engBtnHdl' : '#engBtnJs'))) return 'skipped';
-      await ev(() => closeSettingsModal());
+      await ev(() => window.rvsimTest.closeSettingsModal());
       return v;
     },
     'language': async () => {
@@ -320,18 +320,18 @@ async function playRun(browser, url, spec) {
     },
     'HDL: load the processor': async () => {
       if (!(await toEngine('hdl'))) return 'skipped';
-      await ev(d => hdlSetSources(d), DESIGN);
+      await ev(d => window.rvsimTest.hdlSetSources(d), DESIGN);
       return DESIGN.length + ' files';
     },
     'HDL: Run': async () => {
       if (!(await toHdl())) return 'skipped';
-      if (!(await ev(() => program.assembled))) await clickIf('#btnAssemble');
+      if (!(await ev(() => window.rvsimTest.program.assembled))) await clickIf('#btnAssemble');
       if (!(await clickIf('#runPauseBtn'))) return 'skipped';
       const pause = rand() < 0.4;
       const t0 = Date.now();
       while (Date.now() - t0 < 90000) {
         await page.waitForTimeout(200);
-        const busy = await ev(() => hdlActivity.running || /Pause/.test(document.getElementById('runPauseBtn').textContent));
+        const busy = await ev(() => window.rvsimTest.hdlActivity.running || /Pause/.test(document.getElementById('runPauseBtn').textContent));
         if (!busy) return 'finished';
         if (pause && Date.now() - t0 > 1500) { await clickIf('#runPauseBtn'); pause && (await page.waitForTimeout(300)); return 'paused'; }
       }
@@ -342,10 +342,10 @@ async function playRun(browser, url, spec) {
     'Step': async () => { let n = 1 + Math.floor(rand() * 4), k = 0; while (n-- && await clickIf('#btnStep')) k++; return String(k); },
     'Back': async () => { let n = 1 + Math.floor(rand() * 3), k = 0; while (n-- && await clickIf('#btnBack')) k++; return String(k); },
     'Run, then Pause': async () => {
-      if (await ev(() => ui.engine === 'hdl')) return 'skipped (HDL)';
+      if (await ev(() => window.rvsimTest.ui.engine === 'hdl')) return 'skipped (HDL)';
       if (!(await clickIf('#runPauseBtn'))) return 'skipped';
       await page.waitForTimeout(40 + Math.floor(rand() * 200));
-      if (await ev(() => run.running)) await page.click('#runPauseBtn');
+      if (await ev(() => window.rvsimTest.run.running)) await page.click('#runPauseBtn');
       await page.waitForTimeout(50);
       return '';
     },
@@ -372,10 +372,10 @@ async function playRun(browser, url, spec) {
       return (await clickIf('#' + id)) ? id.slice(10) : 'skipped';
     },
     'reload': async () => {
-      const before = await ev(() => JSON.stringify(settingsSnapshot()));
+      const before = await ev(() => JSON.stringify(window.rvsimTest.settingsSnapshot()));
       await page.reload();
       await boot();
-      const after = await ev(() => JSON.stringify(settingsSnapshot()));
+      const after = await ev(() => JSON.stringify(window.rvsimTest.settingsSnapshot()));
       if (before !== after) return { error: 'settings changed across the reload:\n  before ' + before + '\n  after  ' + after };
       return '';
     },
@@ -408,7 +408,7 @@ async function playRun(browser, url, spec) {
     if (res && res.error) { bad = { at: name, errs: [res.error] }; break; }
     const errs = await page.evaluate(consistencyErrors);
     if (errs.length) {
-      errs.push('context: ' + await ev(() => JSON.stringify({ width: innerWidth, mobileMode: mobileMode(), dockMobile: dockView.mobile,
+      errs.push('context: ' + await ev(() => JSON.stringify({ width: innerWidth, mobileMode: window.rvsimTest.mobileMode(), dockMobile: window.rvsimTest.dockView.mobile,
         focus: document.activeElement && (document.activeElement.id || document.activeElement.tagName), mobileTab })));
       bad = { at: name, errs };
     }
@@ -426,7 +426,7 @@ async function playRun(browser, url, spec) {
   // C programs are compiled by Godbolt, reached through the proxy when
   // there is one.
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
-  const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome',
+  const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: process.env.CHROME_CHANNEL || 'chrome' }),
     ...(proxy ? { proxy: { server: proxy, bypass: '127.0.0.1,localhost' } } : {}) });
   try {
     console.log('===========================================================');

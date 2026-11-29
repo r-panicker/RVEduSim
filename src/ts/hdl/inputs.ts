@@ -1,13 +1,13 @@
 // Inputs changed while a recording is in hand: each goes on the timeline
 // and the run is replayed.
 
+import { ui } from '../machine/state';
 import { hdlStatus } from './engine';
 import { hdlLiveSend } from './live';
 import { hdlWithBusy } from './run';
 import { hdlCurrentCycle, hdlSeek } from './seek';
 import { hdlActivity, hdlConfig, hdlRec } from './state';
 import { hdlBuildTrace } from './trace';
-import { ui } from '../machine/state';
 
 // The simulation is deterministic, so a change made while paused can be
 // stamped at the current cycle and the run replayed, from the last

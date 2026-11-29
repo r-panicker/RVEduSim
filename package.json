@@ -5,11 +5,13 @@
   "scripts": {
     "build": "node tools/build.js",
     "build:dev": "node tools/build.js --dev",
-    "typecheck": "tsc --noEmit -p .",
+    "typecheck": "tsc --noEmit -p . && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "build:cm6": "esbuild riscv_simulator_tests/cm6_entry.js --bundle --minify --outfile=vendor/codemirror/cm6_bundle.min.js && cp vendor/codemirror/cm6_bundle.min.js riscv_simulator_tests/cm6_bundle.min.js",
     "desktop:stage": "npm run build && node tools/stage_desktop.js",
     "desktop:build": "npm run desktop:stage && cargo build --release --manifest-path desktop/Cargo.toml -p rvedusim",
-    "desktop:bundle": "tauri build"
+    "desktop:bundle": "tauri build",
+    "desktop:build:test": "node tools/build.js --test-api && node tools/stage_desktop.js && cargo build --release --manifest-path desktop/Cargo.toml -p rvedusim",
+    "check:architecture": "node tools/check-boundaries.js"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "6.20.3",
@@ -23,6 +25,7 @@
     "esbuild": "^0.28.2",
     "esbuild-svelte": "0.9.5",
     "svelte": "5.59.2",
-    "typescript": "^7.0.2"
+    "svelte-check": "4.7.8",
+    "typescript": "6.0.3"
   }
 }

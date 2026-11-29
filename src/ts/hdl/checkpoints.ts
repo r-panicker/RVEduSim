@@ -14,10 +14,10 @@
 // exactly; if it does not, the run is repeated from reset and checkpoints
 // stay off for those sources.
 
-import { HDL_VCD_WINDOW, hdlLog } from './engine';
-import { hdlCheckpoints, hdlSources, type HdlTrace, type HdlTimeline, type PerRecord } from './state';
-import type { HdlVlCheckpoints } from './engine';
 import { errorMessage } from '../errors';
+import type { HdlVlCheckpoints } from './engine';
+import { HDL_VCD_WINDOW, hdlLog } from './engine';
+import { hdlCheckpoints, hdlSources, type HdlTimeline, type HdlTrace, type PerRecord } from './state';
 import { hdlTraceParser } from './trace';
 import { hdlStripNoise } from './verilog';
 export const HDL_CK_EVERY = 1024;    // cycles between checkpoints, to start with

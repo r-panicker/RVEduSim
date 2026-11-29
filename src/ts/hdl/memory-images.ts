@@ -1,15 +1,16 @@
+import { hdlHost } from './host';
 // HDL mode: the memory images the Wrapper's $readmemh loads, and the
 // search for the register file the testbench traces.
 
+import { getMemByte } from '../machine/memory';
+import { layout, program, type MachineLine, type PlacedLine } from '../machine/state';
 import { hdlLog } from './engine';
 import { hdlDiscardTrace } from './run';
 import { hdlSourcesChanged } from './sources';
 import { hdlConfig, hdlSources } from './state';
 import { hdlFindWrapper, hdlModuleBody } from './verilog';
-import { getMemByte } from '../machine/memory';
-import { layout, program, type MachineLine, type PlacedLine } from '../machine/state';
-import { setStatus } from '../ui/editor';
-import { DEFAULT_DEPTH_BITS } from '../ui/example-sources';
+
+import { DEFAULT_DEPTH_BITS } from '../examples/config';
 
 // ================================================================
 // Memory images for the Wrapper's $readmemh
@@ -97,7 +98,7 @@ export function hdlSyncReferenceWrapperDepths() {
   hdlLog('Set the prebuilt Wrapper to IROM_DEPTH_BITS ' + need.irom +
     ', DMEM_DEPTH_BITS ' + need.dmem + ' for this program. Set the same two ' +
     'localparams in your own Wrapper.', 'sys');
-  setStatus('Prebuilt Wrapper sized for this program: IROM ' + need.irom +
+  hdlHost.setStatus('Prebuilt Wrapper sized for this program: IROM ' + need.irom +
     ', DMEM ' + need.dmem, 'info');
   hdlSourcesChanged();
   return true;

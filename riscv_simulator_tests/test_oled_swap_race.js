@@ -20,7 +20,7 @@ const dom = new JSDOM(htmlContent, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true;
+    window.__RVSIM_EXTERNAL_CM6 = true;
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -55,10 +55,10 @@ function check(name, ok) {
 const WARN = /pixels were written after a present/;
 // hdlApplyPer() is an internal replay primitive; unlike Step/Seek it has
 // no action boundary. Render queued messages before inspecting its DOM.
-const consoleText = () => { win.flushViews(); return doc.getElementById('console').textContent; };
+const consoleText = () => { win.rvsimTest.flushViews(); return doc.getElementById('console').textContent; };
 function freshRun() {
-  win.clearLog();
-  win.eval('oledResetPages();');
+  win.rvsimTest.clearLog();
+  win.eval("window.rvsimTest.oledResetPages();");
 }
 
 // The low four bits of OLED_CTRL pick the trigger, and 0 means a write to
@@ -95,16 +95,15 @@ wait:
 // The absence checks below are only worth anything if the draws after the
 // present actually ran, so every case confirms the pixel landed.
 function painted() {
-  return win.eval('(() => { const b = oled.pages[oled.back], i = (0 * 96 + 10) * 4; ' +
-                  'return b[i] !== 0 || b[i + 1] !== 0 || b[i + 2] !== 0; })()');
+  return win.eval("(() => { const b = window.rvsimTest.oled.pages[window.rvsimTest.oled.back], i = (0 * 96 + 10) * 4; return b[i] !== 0 || b[i + 1] !== 0 || b[i + 2] !== 0; })()");
 }
 
 function runSource(src, steps) {
   freshRun();
-  win.setLanguageMode('asm');
-  win.editor.value = src;
-  win.assembleOnly();
-  for (let i = 0; i < steps; i++) win.stepOnce();
+  win.rvsimTest.setLanguageMode('asm');
+  win.rvsimTest.editor.value = src;
+  win.rvsimTest.assembleOnly();
+  for (let i = 0; i < steps; i++) win.rvsimTest.stepOnce();
 }
 
 setTimeout(async () => {
@@ -131,20 +130,20 @@ setTimeout(async () => {
 
     console.log('\n[4] The same rule over an HDL recording, which replays its own events');
     freshRun();
-    win.eval('hdlApplyPer("B", []); hdlApplyPer("O", ["0", "5", "3", "ff0000"]);');
+    win.eval("window.rvsimTest.hdlApplyPer(\"B\", []); window.rvsimTest.hdlApplyPer(\"O\", [\"0\", \"5\", \"3\", \"ff0000\"]);");
     check('a present then a pixel warns', WARN.test(consoleText()));
     freshRun();
-    win.eval('hdlApplyPer("B", []); hdlApplyPer("P", ["0"]); hdlApplyPer("O", ["0", "5", "3", "ff0000"]);');
+    win.eval("window.rvsimTest.hdlApplyPer(\"B\", []); window.rvsimTest.hdlApplyPer(\"P\", [\"0\"]); window.rvsimTest.hdlApplyPer(\"O\", [\"0\", \"5\", \"3\", \"ff0000\"]);");
     check('a present, a status read, then a pixel does not', !WARN.test(consoleText()));
     freshRun();
-    win.eval('hdlApplyPer("B", []); hdlApplyPer("O", ["0", "5", "3", "ff0000"]);');
-    win.eval('hdlResetPeripheralState(); hdlApplyPer("B", []); hdlApplyPer("O", ["0", "6", "3", "ff0000"]);');
+    win.eval("window.rvsimTest.hdlApplyPer(\"B\", []); window.rvsimTest.hdlApplyPer(\"O\", [\"0\", \"5\", \"3\", \"ff0000\"]);");
+    win.eval("window.rvsimTest.hdlResetPeripheralState(); window.rvsimTest.hdlApplyPer(\"B\", []); window.rvsimTest.hdlApplyPer(\"O\", [\"0\", \"6\", \"3\", \"ff0000\"]);");
     check('a re-seek replays the events without repeating the warning',
       (consoleText().match(new RegExp(WARN.source, 'g')) || []).length === 1);
 
     console.log('\n[5] The testbench reports the status read the replay needs');
-    const withDbuf = win.hdlBuildTestbench({ doubleBuffer: true, regBankPath: null });
-    const without = win.hdlBuildTestbench({ doubleBuffer: false, regBankPath: null });
+    const withDbuf = win.rvsimTest.hdlBuildTestbench({ doubleBuffer: true, regBankPath: null });
+    const without = win.rvsimTest.hdlBuildTestbench({ doubleBuffer: false, regBankPath: null });
     check('a double-buffered Wrapper emits @@P', /@@P/.test(withDbuf));
     check('keyed off the two signals the fixed Wrapper declares',
       /dut\.MemRead && dut\.dec_OLED_STATUS/.test(withDbuf));

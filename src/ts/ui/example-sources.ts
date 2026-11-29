@@ -1,3 +1,4 @@
+import { DEFAULT_DEPTH_BITS } from '../examples/config';
 // Where the Example menu's programs come from: any number of sources, all
 // at once, each a section of the menu:
 //   - built in: DIP to LED in each language, part of the page, so there is
@@ -14,8 +15,8 @@
 // added, and (a folder) when the window regains focus, and an example's
 // file is fetched when it is selected.
 
-import { hdlFolderStore } from '../hdl/sources';
 import { errorMessage } from '../errors';
+import { hdlFolderStore } from '../hdl/sources';
 import { redraw } from './views.svelte';
 
 export type ExampleLang = 'asm' | 'c';
@@ -48,7 +49,6 @@ export interface LocalSource {
 export const DEFAULT_WEB_EXAMPLES = 'https://r-panicker.github.io/RVEduSim/examples/';
 export const LECTURE_EXAMPLES = 'https://github.com/NUS-CG3207/nus-cg3207.github.io/tree/main/docs/miscellaneous/LectureExamples';
 export const DEFAULT_WEB_SOURCES = ['', LECTURE_EXAMPLES];
-export const DEFAULT_DEPTH_BITS = 9;
 const EXAMPLE_FILE_RE = /\.(asm|s|c)$/i;
 const FOLDER_MAX = 500;
 const FOLDERS_KEY = 'examplesFolders';            // the browser's folder handles, in IndexedDB

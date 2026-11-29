@@ -5,10 +5,8 @@
   // every other control shows the state object that holds its setting, and
   // sets it through that setting's own function.
   import { viewRev } from './views.svelte';
-  import {
-    settingsModel, closeSettingsModal, switchSettingsTab, applyAndCloseSettings, resetCurrentSettingsTab,
-    setLinkerField, setStatementStepping, setMaxInstructions, setCycleCount, CYCLE_FIELD_DEFS, type LinkerField,
-  } from './execution';
+  import { closeSettingsModal, switchSettingsTab, applyAndCloseSettings, resetCurrentSettingsTab, setLinkerField, setStatementStepping, setMaxInstructions, setCycleCount, CYCLE_FIELD_DEFS } from "./settings";
+import { settingsModel, type LinkerField } from "./settings-state";
   import { setCompilerSetting } from './examples-language';
   import { COMPILERS, OPT_LEVELS, compilerConfig } from '../c/state';
   import { HDL_GENERATIONS, hdlConfig, hdlSources } from '../hdl/state';
@@ -21,7 +19,7 @@
   import { resetEverything } from './settings-store';
   import { addWebSource, exampleSources, examplesFolderPicked, forgetExamplesFolder, pickExamplesFolder, removeWebSource, webSourceName,
     type ExampleSourceState } from './example-sources';
-  import { setStatus } from './editor';
+  import { setStatus } from "./console";
   import {
     setHdlCompare, setHdlCycles, setHdlDetail, setHdlDumpVcd, setHdlGeneration, setHdlLiveWave, setHdlRegPath, setHdlSimulator,
     setHdlSynth, setHdlTrace, setHdlWaveTop, hdlDetailMatch, hdlMaxCycles, hdlVerilatorAvail, HDL_SIMULATOR_TITLE,
@@ -108,8 +106,8 @@
   }
 </script>
 
-<div class="cycles-overlay" class:open={m.open} id="settingsOverlay" onclick={(event) => { if(event.target===event.currentTarget)closeSettingsModal(); }}>
-  <div class="cycles-panel settings-modal">
+<div role="presentation" class="cycles-overlay" class:open={m.open} id="settingsOverlay" onclick={(event) => { if(event.target===event.currentTarget)closeSettingsModal(); }}>
+  <div role="dialog" aria-label="Settings and configuration" class="cycles-panel settings-modal">
     <div class="c-head" style="margin-bottom:0;border-bottom:1px solid #313244;">
       <span style="font-size:14px;font-weight:700;color:#cdd6f4;">⚙ Settings &amp; Configuration</span>
       <button onclick={() => closeSettingsModal()} title="Close">&times;</button>
@@ -125,14 +123,14 @@
     <div class="settings-tab-content" class:active={m.tab === 'compiler'} id="settingsContent-compiler">
       <div style="display:flex;flex-direction:column;gap:12px;font-size:12.5px;">
         <div>
-          <label style="font-weight:600;display:block;margin-bottom:4px;color:#cba6f7;">RISC-V 32-bit Compiler:</label>
+          <label for="godboltCompilerSelect" style="font-weight:600;display:block;margin-bottom:4px;color:#cba6f7;">RISC-V 32-bit Compiler:</label>
           <select id="godboltCompilerSelect" style="width:100%;--sel-h:30px;" value={v.compiler.compiler}
             onchange={e => setCompilerSetting('compiler', e.currentTarget.value)}>
             {#each COMPILERS as [id, label] (id)}<option value={id}>{label}</option>{/each}
           </select>
         </div>
         <div>
-          <label style="font-weight:600;display:block;margin-bottom:4px;color:#cba6f7;">Optimization Level:</label>
+          <label for="godboltOptSelect" style="font-weight:600;display:block;margin-bottom:4px;color:#cba6f7;">Optimization Level:</label>
           <select id="godboltOptSelect" style="width:100%;--sel-h:30px;" value={v.compiler.opt}
             onchange={e => setCompilerSetting('opt', e.currentTarget.value)}>
             {#each OPT_LEVELS as [flag, label] (flag)}<option value={flag}>{label}</option>{/each}
@@ -159,7 +157,7 @@
           </details>
         </div>
         <div>
-          <label style="font-weight:600;display:block;margin-bottom:4px;color:#cba6f7;">Architecture &amp; ABI Flags:</label>
+          <label for="godboltArchFlags" style="font-weight:600;display:block;margin-bottom:4px;color:#cba6f7;">Architecture &amp; ABI Flags:</label>
           <input type="text" id="godboltArchFlags" value={v.compiler.archFlags}
             onchange={e => setCompilerSetting('archFlags', e.currentTarget.value)} style="width:100%;padding:5px 8px;background:#313244;color:#cdd6f4;border:1px solid #45475a;border-radius:4px;box-sizing:border-box;font-family:monospace;">
           <label style="display:flex;align-items:center;gap:8px;font-weight:600;color:#cba6f7;cursor:pointer;margin-top:6px;font-size:12.5px;">
@@ -359,8 +357,6 @@
             Clock cycles a fresh Run records, and how many more each Resume adds.
           </span>
         </div>
-
-
 
       </div>
 

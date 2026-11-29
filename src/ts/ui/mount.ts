@@ -1,6 +1,5 @@
-// The page is one Svelte component, mounted before any module's load-time
-// work runs, so that its elements exist from load on, as static markup's
-// would.
+// Mounts the Svelte application before startup hooks query its controls.
+// Conditional panels manage their own mounting and teardown.
 
 import { mount } from 'svelte';
 import App from './App.svelte';

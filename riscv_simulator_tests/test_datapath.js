@@ -22,7 +22,7 @@ const dom = new JSDOM(htmlContent, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true;
+    window.__RVSIM_EXTERNAL_CM6 = true;
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -52,10 +52,10 @@ const ev = (src) => win.eval(src);
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function assembleSrc(src) {
-  win.setLanguageMode('asm');
-  win.editor.value = src;
-  win.assembleOnly();
-  return ev('program.assembled');
+  win.rvsimTest.setLanguageMode('asm');
+  win.rvsimTest.editor.value = src;
+  win.rvsimTest.assembleOnly();
+  return ev("window.rvsimTest.program.assembled");
 }
 
 // Every row of the decoder table, every ALU operation and each branch both
@@ -122,17 +122,7 @@ setTimeout(async () => {
   try {
     // [1] The drawing has every element the animation refers to.
     console.log('\n[1] Every wire, mux and block the model names is in the embedded diagram');
-    const missing = ev(`(() => {
-      const bad = [];
-      const has = (i, tag) => { const el = dpSvg().querySelector('[data-e="' + i + '"]');
-        if (!el || (tag && el.tagName.toLowerCase() !== tag)) bad.push(i); };
-      for (const [n, r] of Object.entries(DP_ROUTES)) { r.segs.forEach(i => has(i, 'path'));
-        if (r.pts.length < 2) bad.push(n); }
-      for (const m of Object.values(DP_MUXES)) has(m.e, 'path');
-      for (const i of Object.values(DP_BLOCKS)) has(i);
-      for (const l of Object.values(DP_CLOCKS)) l.forEach(i => has(i, 'path'));
-      return bad;
-    })()`);
+    const missing = ev("(() => {\n      const bad = [];\n      const has = (i, tag) => { const el = window.rvsimTest.dpSvg().querySelector('[data-e=\"' + i + '\"]');\n        if (!el || (tag && el.tagName.toLowerCase() !== tag)) bad.push(i); };\n      for (const [n, r] of Object.entries(window.rvsimTest.DP_ROUTES)) { r.segs.forEach(i => has(i, 'path'));\n        if (r.pts.length < 2) bad.push(n); }\n      for (const m of Object.values(window.rvsimTest.DP_MUXES)) has(m.e, 'path');\n      for (const i of Object.values(window.rvsimTest.DP_BLOCKS)) has(i);\n      for (const l of Object.values(window.rvsimTest.DP_CLOCKS)) l.forEach(i => has(i, 'path'));\n      return bad;\n    })()");
     check('all route segments, muxes, blocks and clocks exist', missing.length === 0, JSON.stringify(missing));
 
     // [2] The model against the simulator, one instruction at a time.
@@ -141,26 +131,26 @@ setTimeout(async () => {
     const rows = new Set(), ops = new Set(), branches = new Set();
     const bad = [];
     let n = 0;
-    const halt = ev('program.labels.halt');
-    while (ev('cpu.pc') !== halt && n++ < 200) {
-      const m = JSON.parse(ev('JSON.stringify(dpEvaluate())'));
-      if (m.unsupported) { bad.push('unsupported: ' + m.text); win.executeOne(); continue; }
+    const halt = ev("window.rvsimTest.program.labels.halt");
+    while (ev("window.rvsimTest.cpu.pc") !== halt && n++ < 200) {
+      const m = JSON.parse(ev("JSON.stringify(window.rvsimTest.dpEvaluate())"));
+      if (m.unsupported) { bad.push('unsupported: ' + m.text); win.rvsimTest.executeOne(); continue; }
       rows.add(m.ctrl.row);
       if (m.ctrl.row === 'DP Reg' || m.ctrl.row === 'DP Imm') ops.add(m.ctrl.ALUControl);
       if (m.ctrl.row === 'branch') branches.add(m.f3 + ':' + m.pcSrc);
-      win.executeOne();
-      const pcNow = ev('cpu.pc') >>> 0;
+      win.rvsimTest.executeOne();
+      const pcNow = ev("window.rvsimTest.cpu.pc") >>> 0;
       if (pcNow !== m.pcIn) bad.push(`${m.text}: PC ${pcNow.toString(16)}, model ${m.pcIn.toString(16)}`);
       if (m.ctrl.RegWrite === '1' && m.rd !== 0) {
-        const v = ev(`cpu.regs[${m.rd}]`) >>> 0;
+        const v = ev("window.rvsimTest.cpu.regs[" + (m.rd) + "]") >>> 0;
         if (v !== m.result) bad.push(`${m.text}: x${m.rd} ${v.toString(16)}, model ${m.result.toString(16)}`);
       }
       if (m.ctrl.MemWrite === '1') {
-        const w = ev(`readMem(${m.aluResult}, 4, true)`) >>> 0;
+        const w = ev("window.rvsimTest.readMem(" + (m.aluResult) + ", 4, true)") >>> 0;
         if (w !== m.rd2) bad.push(`${m.text}: M ${w.toString(16)}, model ${m.rd2.toString(16)}`);
       }
     }
-    check('the program ran to halt', ev('cpu.pc') === halt);
+    check('the program ran to halt', ev("window.rvsimTest.cpu.pc") === halt);
     check('every prediction matched: next PC, register write, memory write', bad.length === 0, bad.slice(0, 4).join('; '));
     check('all nine decoder rows exercised', rows.size === 9, Array.from(rows).join(', '));
     check('all ten ALU operations exercised', ops.size === 10, Array.from(ops).join(', '));
@@ -168,37 +158,37 @@ setTimeout(async () => {
 
     // [3] A program the diagram cannot draw still runs; the diagram is off.
     console.log('\n[3] A program with an instruction the diagram does not draw turns it off');
-    if (!doc.body.classList.contains('dp-open')) win.toggleDpDock();
+    if (!doc.body.classList.contains('dp-open')) win.rvsimTest.toggleDpDock();
     const viz = doc.getElementById('btnViz');
     for (const src of ['mul a0, a1, a2', 'lb a0, 0(a1)', 'sb a0, 0(a1)', 'ecall', 'fadd.s ft0, ft1, ft2', 'amoadd.w a0, a1, (a2)']) {
       assembleSrc('.text\nmain: addi a1, x0, 3\n  ' + src + '\nhalt: j halt\n');
-      win.updateToolbarButtonStates();
+      win.rvsimTest.updateToolbarButtonStates();
       check(`${src}: button disabled, naming line 3`, viz.disabled && /line 3/.test(viz.title) && !doc.body.classList.contains('dp-open'), viz.title);
     }
-    win.stepOnce(); win.stepOnce();
-    check('and the program still runs', ev('cpu.instructionCount') === 2);
+    win.rvsimTest.stepOnce(); win.rvsimTest.stepOnce();
+    check('and the program still runs', ev("window.rvsimTest.cpu.instructionCount") === 2);
     assembleSrc('.text\nmain: li t0, 3\n    addi t0, t0, 4\nhalt: j halt\n');
-    win.updateToolbarButtonStates();
+    win.rvsimTest.updateToolbarButtonStates();
     check('a drawable program re-enables it, and the strip comes back on its own', !viz.disabled &&
       doc.body.classList.contains('dp-open') && viz.classList.contains('viz-on'));
-    win.toggleVisualisation();
+    win.rvsimTest.toggleVisualisation();
     check('the toolbar button hides it', !doc.body.classList.contains('dp-open') && !viz.classList.contains('viz-on'));
-    win.toggleVisualisation();
+    win.rvsimTest.toggleVisualisation();
     check('and shows it again', doc.body.classList.contains('dp-open'));
 
     // [4] The controls. Each ▶ runs one phase; the one after the clock edge
     // executes exactly one instruction, even with Statement Stepping on.
     console.log('\n[4] Phases step forward and back, and the clock edge executes one instruction');
     assembleSrc('.text\nmain: li t0, 3\n    addi t0, t0, 4\n    addi t0, t0, 5\nhalt: j halt\n');
-    if (!doc.body.classList.contains('dp-open')) win.toggleDpDock();
-    ev('run.statementStepping = true');
+    if (!doc.body.classList.contains('dp-open')) win.rvsimTest.toggleDpDock();
+    ev("window.rvsimTest.run.statementStepping = true");
     const phase = () => doc.getElementById('dpPhase').textContent;
-    check('a fresh instruction waits at phase 0', (ev('dpPhase') === 0 && phase() === ''), phase());
-    const advance = async () => { win.dpNext(); win.dpNext(); await sleep(5); };
+    check('a fresh instruction waits at phase 0', (ev("window.rvsimTest.dpPhase") === 0 && phase() === ''), phase());
+    const advance = async () => { win.rvsimTest.dpNext(); win.rvsimTest.dpNext(); await sleep(5); };
     await advance();
     check('the first ▶ fetches', phase() === '1/9 Fetch', phase());
     check('fetch lights the PC and Instr wires',
-      ev('dpSvg().querySelectorAll(".dp-lit-data").length') >= 2);
+      ev("window.rvsimTest.dpSvg().querySelectorAll(\".dp-lit-data\").length") >= 2);
     check('and parks their values beside them', ev('document.getElementById("dpOverlay").children.length') >= 2);
     const clockSteps = () => Array.from(doc.querySelectorAll('#dpClock .dp-clk-step'));
     check('the clock beside the drawing holds the nine steps, by pipeline stage, all in one period',
@@ -212,98 +202,66 @@ setTimeout(async () => {
         'Memory | Writeback · Register Write | Writeback · PC Increment | Writeback · Retire', names.join(' | '));
     check('the ninth phase is the clock edge', phase() === '9/9 Writeback · Retire', phase());
     check('each step lights its blocks in its pipeline stage\'s colour (Retire: red)',
-      ev("Array.from(dpSvg().querySelectorAll('.dp-edge')).every(e => e.style.getPropertyValue('--sc') === PDP_COLOUR.W)") &&
-      ev("dpSvg().querySelectorAll('.dp-edge').length") > 0);
+      ev("Array.from(window.rvsimTest.dpSvg().querySelectorAll('.dp-edge')).every(e => e.style.getPropertyValue('--sc') === window.rvsimTest.PDP_COLOUR.W)") &&
+      ev("window.rvsimTest.dpSvg().querySelectorAll('.dp-edge').length") > 0);
     check('and there the clock\'s next rising edge is lit', doc.getElementById('dpClock').classList.contains('dp-clk-edge') &&
       clockSteps()[8].classList.contains('now') && clockSteps()[7].classList.contains('done'));
-    check('nothing has executed yet', ev('cpu.instructionCount') === 0 && ev('cpu.regs[5]') === 0);
-    win.dpPrev();
-    check('◀ goes back one phase without executing anything', /^8\/9/.test(phase()) && ev('cpu.instructionCount') === 0, phase());
+    check('nothing has executed yet', ev("window.rvsimTest.cpu.instructionCount") === 0 && ev("window.rvsimTest.cpu.regs[5]") === 0);
+    win.rvsimTest.dpPrev();
+    check('◀ goes back one phase without executing anything', /^8\/9/.test(phase()) && ev("window.rvsimTest.cpu.instructionCount") === 0, phase());
     await advance();
-    win.dpNext();
-    check('▶ at the edge executes exactly one instruction', ev('cpu.instructionCount') === 1 && ev('cpu.regs[5]') === 3,
-      `count ${ev('cpu.instructionCount')}, t0 ${ev('cpu.regs[5]')}`);
-    check('and the next instruction starts at phase 0', (ev('dpPhase') === 0 && phase() === '') &&
+    win.rvsimTest.dpNext();
+    check('▶ at the edge executes exactly one instruction', ev("window.rvsimTest.cpu.instructionCount") === 1 && ev("window.rvsimTest.cpu.regs[5]") === 3,
+      `count ${ev("window.rvsimTest.cpu.instructionCount")}, t0 ${ev("window.rvsimTest.cpu.regs[5]")}`);
+    check('and the next instruction starts at phase 0', (ev("window.rvsimTest.dpPhase") === 0 && phase() === '') &&
       /addi x5, x5, 4/.test(doc.getElementById('dpInstr').textContent), doc.getElementById('dpInstr').textContent);
-    ev('run.statementStepping = false');
+    ev("window.rvsimTest.run.statementStepping = false");
 
-    await win.dpPlay();
+    await win.rvsimTest.dpPlay();
     await sleep(5);
-    check('▶▶ plays the phases and then executes', ev('cpu.instructionCount') === 2 && ev('cpu.regs[5]') === 7,
-      `count ${ev('cpu.instructionCount')}, t0 ${ev('cpu.regs[5]')}`);
+    check('▶▶ plays the phases and then executes', ev("window.rvsimTest.cpu.instructionCount") === 2 && ev("window.rvsimTest.cpu.regs[5]") === 7,
+      `count ${ev("window.rvsimTest.cpu.instructionCount")}, t0 ${ev("window.rvsimTest.cpu.regs[5]")}`);
 
     // [5] The toolbar and the panels keep it in step.
     console.log('\n[5] Step, Back and register edits reach the diagram');
     await advance(); await advance();
-    win.stepOnce();
-    check('a toolbar Step resets to the new instruction', (ev('dpPhase') === 0 && phase() === '') && ev('dpModel.pc') === ev('cpu.pc'));
-    win.stepBack();
-    check('a toolbar Back resets to the instruction before', ev('dpModel.pc') === ev('cpu.pc') && (ev('dpPhase') === 0 && phase() === ''));
+    win.rvsimTest.stepOnce();
+    check('a toolbar Step resets to the new instruction', (ev("window.rvsimTest.dpPhase") === 0 && phase() === '') && ev("window.rvsimTest.dpModel.pc") === ev("window.rvsimTest.cpu.pc"));
+    win.rvsimTest.stepBack();
+    check('a toolbar Back resets to the instruction before', ev("window.rvsimTest.dpModel.pc") === ev("window.rvsimTest.cpu.pc") && (ev("window.rvsimTest.dpPhase") === 0 && phase() === ''));
     const arrow = k => { doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true }));
                          doc.dispatchEvent(new win.KeyboardEvent('keyup', { key: k, bubbles: true })); };
-    const n0 = ev('cpu.instructionCount');
+    const n0 = ev("window.rvsimTest.cpu.instructionCount");
     arrow('ArrowRight');
     check('with the datapath shown, → takes one phase, not an instruction',
-      ev('dpPhase') === 1 && ev('cpu.instructionCount') === n0, `phase ${ev('dpPhase')}`);
+      ev("window.rvsimTest.dpPhase") === 1 && ev("window.rvsimTest.cpu.instructionCount") === n0, `phase ${ev("window.rvsimTest.dpPhase")}`);
     arrow('ArrowLeft');
-    check('and ← one phase back', ev('dpPhase') === 0);
-    win.stepOnce();
-    const pcAfter = ev('cpu.pc');
+    check('and ← one phase back', ev("window.rvsimTest.dpPhase") === 0);
+    win.rvsimTest.stepOnce();
+    const pcAfter = ev("window.rvsimTest.cpu.pc");
     arrow('ArrowLeft');
     check('← at the first phase goes back to the instruction before, at its last phase',
-      ev('cpu.pc') !== pcAfter && ev('dpPhase') === ev('dpPhaseList.length') && ev('cpu.instructionCount') === n0);
-    win.stepOnce(); win.stepBack();
+      ev("window.rvsimTest.cpu.pc") !== pcAfter && ev("window.rvsimTest.dpPhase") === ev("window.rvsimTest.dpPhaseList.length") && ev("window.rvsimTest.cpu.instructionCount") === n0);
+    win.rvsimTest.stepOnce(); win.rvsimTest.stepBack();
     await advance(); await advance(); await advance(); await advance();
-    ev('commitRegEditModal')(5, '100');
+    ev("window.rvsimTest.commitRegEditModal")(5, '100');
     check('a register edit re-evaluates in place, keeping the phase',
-      ev('dpModel.rd1') === 100 && /^4\/9/.test(phase()), `rd1 ${ev('dpModel.rd1')}, ${phase()}`);
+      ev("window.rvsimTest.dpModel.rd1") === 100 && /^4\/9/.test(phase()), `rd1 ${ev("window.rvsimTest.dpModel.rd1")}, ${phase()}`);
 
     // [6] A trunk is lit by whichever of its branches is used, and a branch
     // that is not used stays dashed all the way from its junction.
     console.log('\n[6] Branching nets light exactly the path that is used');
     // The lecture drawing's segments run straight through junctions; in the
     // embedded drawing each is split there, so no wire ends partway along another.
-    const through = ev(`(() => {
-      const bad = [];
-      const segs = [];
-      dpSvg().querySelectorAll('path[data-e]').forEach(el => {
-        const stroke = el.getAttribute('stroke');
-        if (stroke !== '#000000' && stroke !== '#0070C0') return;
-        if (parseFloat(el.getAttribute('stroke-width')) <= 3.5) return;
-        const d = el.getAttribute('d');
-        if (/[a-zA-LN-Z]/.test(d.replace(/^M/, ''))) return;   // shapes, not wires
-        const n = d.match(/-?[\\d.]+(?:e-?\\d+)?/g).map(Number);
-        const t = (el.getAttribute('transform') || '').match(/matrix\\(([^)]*)\\)/);
-        const M = t ? t[1].split(/[ ,]+/).map(Number) : [1, 0, 0, 1, 0, 0];
-        const pts = [];
-        for (let k = 0; k + 1 < n.length; k += 2) {
-          pts.push([M[0] * n[k] + M[2] * n[k + 1] + M[4], M[1] * n[k] + M[3] * n[k + 1] + M[5]]);
-        }
-        segs.push({ id: el.getAttribute('data-e'), pts });
-      });
-      // Strictly inside the run, by more than a line width: the drawing
-      // overshoots some corners by a few units, and a corner is not a junction.
-      const inside = (p, a, b) =>
-        (Math.abs(a[1] - b[1]) < 4 && Math.abs(p[1] - a[1]) < 4 &&
-         Math.min(a[0], b[0]) + 8 < p[0] && p[0] < Math.max(a[0], b[0]) - 8) ||
-        (Math.abs(a[0] - b[0]) < 4 && Math.abs(p[0] - a[0]) < 4 &&
-         Math.min(a[1], b[1]) + 8 < p[1] && p[1] < Math.max(a[1], b[1]) - 8);
-      for (const w of segs) for (const p of [w.pts[0], w.pts[w.pts.length - 1]]) for (const v of segs) {
-        if (v === w || v.id === '95') continue;   // the instruction bus is lit whole, always
-        for (let k = 0; k + 1 < v.pts.length; k++) {
-          if (inside(p, v.pts[k], v.pts[k + 1])) bad.push(w.id + ' ends inside ' + v.id);
-        }
-      }
-      return bad;
-    })()`);
+    const through = ev("(() => {\n      const bad = [];\n      const segs = [];\n      window.rvsimTest.dpSvg().querySelectorAll('path[data-e]').forEach(el => {\n        const stroke = el.getAttribute('stroke');\n        if (stroke !== '#000000' && stroke !== '#0070C0') return;\n        if (parseFloat(el.getAttribute('stroke-width')) <= 3.5) return;\n        const d = el.getAttribute('d');\n        if (/[a-zA-LN-Z]/.test(d.replace(/^M/, ''))) return;   // shapes, not wires\n        const n = d.match(/-?[\\d.]+(?:e-?\\d+)?/g).map(Number);\n        const t = (el.getAttribute('transform') || '').match(/matrix\\(([^)]*)\\)/);\n        const M = t ? t[1].split(/[ ,]+/).map(Number) : [1, 0, 0, 1, 0, 0];\n        const pts = [];\n        for (let k = 0; k + 1 < n.length; k += 2) {\n          pts.push([M[0] * n[k] + M[2] * n[k + 1] + M[4], M[1] * n[k] + M[3] * n[k + 1] + M[5]]);\n        }\n        segs.push({ id: el.getAttribute('data-e'), pts });\n      });\n      // Strictly inside the run, by more than a line width: the drawing\n      // overshoots some corners by a few units, and a corner is not a junction.\n      const inside = (p, a, b) =>\n        (Math.abs(a[1] - b[1]) < 4 && Math.abs(p[1] - a[1]) < 4 &&\n         Math.min(a[0], b[0]) + 8 < p[0] && p[0] < Math.max(a[0], b[0]) - 8) ||\n        (Math.abs(a[0] - b[0]) < 4 && Math.abs(p[0] - a[0]) < 4 &&\n         Math.min(a[1], b[1]) + 8 < p[1] && p[1] < Math.max(a[1], b[1]) - 8);\n      for (const w of segs) for (const p of [w.pts[0], w.pts[w.pts.length - 1]]) for (const v of segs) {\n        if (v === w || v.id === '95') continue;   // the instruction bus is lit whole, always\n        for (let k = 0; k + 1 < v.pts.length; k++) {\n          if (inside(p, v.pts[k], v.pts[k + 1])) bad.push(w.id + ' ends inside ' + v.id);\n        }\n      }\n      return bad;\n    })()");
     check('no wire segment runs through a junction', through.length === 0, through.join('; '));
 
     const litAt = async (src, phaseCount) => {
       assembleSrc('.data\nv: .word 7\n.text\nmain: ' + src + '\nhalt: j halt\n');
-      if (!doc.body.classList.contains('dp-open')) win.toggleDpDock();
+      if (!doc.body.classList.contains('dp-open')) win.rvsimTest.toggleDpDock();
       for (let k = 0; k < phaseCount; k++) await advance();
       return (id) => {
-        const el = ev(`dpSvg().querySelector('[data-e="${id}"]')`);
+        const el = ev("window.rvsimTest.dpSvg().querySelector('[data-e=\"" + (id) + "\"]')");
         return el ? (Array.from(el.classList).find(c => c.startsWith('dp-lit-')) || 'none').replace('dp-lit-', '') : 'missing';
       };
     };
@@ -326,13 +284,13 @@ setTimeout(async () => {
     check('add: RD2 is red to the SrcB mux, dashed only down to WriteData',
       lit('239a') === 'data' && lit('239b') === 'data' && lit(192) === 'unused');
     lit = await litAt('la x5, v\n    lw x6, 0(x5)', 0);
-    win.stepOnce(); win.stepOnce();
+    win.rvsimTest.stepOnce(); win.rvsimTest.stepOnce();
     for (let k = 0; k < 9; k++) await advance();
     check('lw: ALUResult is red to the data memory and dashed to the MemtoReg mux',
       lit('94a') === 'data' && lit('94b') === 'data' && lit(103) === 'unused',
       `94b ${lit('94b')}, 103 ${lit(103)}`);
     lit = await litAt('la x5, v\n    jalr x1, 0(x5)', 0);
-    win.stepOnce(); win.stepOnce();
+    win.rvsimTest.stepOnce(); win.rvsimTest.stepOnce();
     for (let k = 0; k < 9; k++) await advance();
     check('jalr: RD1 is red to the PC base mux and dashed into the ALU; PC feeds the ALU',
       lit('87a') === 'data' && lit(230) === 'data' && lit('87b') === 'unused' &&
@@ -356,7 +314,7 @@ setTimeout(async () => {
       const enc = doc.getElementById('dpEnc');
       const got = Array.from(enc.querySelectorAll('.dp-enc-name')).map(e => e.textContent);
       const bits = Array.from(enc.querySelectorAll('.dp-enc-bit')).map(e => e.textContent).join('');
-      const word = (ev('readMem(cpu.pc, 4, true)') >>> 0).toString(2).padStart(32, '0');
+      const word = (ev("window.rvsimTest.readMem(window.rvsimTest.cpu.pc, 4, true)") >>> 0).toString(2).padStart(32, '0');
       check(`${src}: ${type}, fields ${names.join(' ')}`,
         !enc.hidden && enc.textContent.includes(type) && JSON.stringify(got) === JSON.stringify(names),
         JSON.stringify(got));
@@ -366,7 +324,7 @@ setTimeout(async () => {
     check('the B-type immediate is gathered to 0 (a branch to itself)',
       /Extend \(ImmSrc 111\)[^=]*0x00000000 = 0/.test(doc.getElementById('dpEnc').textContent));
     assembleSrc('.text\nmain: nop\n    beq x5, x6, main\nhalt: j halt\n');
-    win.stepOnce();
+    win.rvsimTest.stepOnce();
     check('and to -4 a word further on', /0xfffffffc = -4/.test(doc.getElementById('dpEnc').textContent));
     check('the branch\'s funct3 is named',
       Array.from(doc.querySelectorAll('#dpEnc .dp-enc-table td')).some(td => td.textContent === 'beq'));
@@ -390,10 +348,10 @@ setTimeout(async () => {
 
     // [8] HDL mode draws waveforms in that slot; the datapath stands down.
     console.log('\n[8] HDL mode switches it off');
-    win.setSimEngineMode('hdl');
-    if (win.closeSettingsModal) win.closeSettingsModal();
+    win.rvsimTest.setSimEngineMode('hdl');
+    if (win.rvsimTest.closeSettingsModal) win.rvsimTest.closeSettingsModal();
     check('its buttons are disabled in HDL mode', doc.getElementById('dpNextBtn').disabled);
-    win.setSimEngineMode('js');
+    win.rvsimTest.setSimEngineMode('js');
     check('and come back in the JS engine', !doc.getElementById('dpNextBtn').disabled);
   } catch (e) {
     console.log('  ❌ threw: ' + (e && e.stack ? e.stack : e));

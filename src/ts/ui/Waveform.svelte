@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { activateOnKey } from './keyboard-activate';
   // The waveform dock: its header, the signal picker and the signal names,
   // from waveView in waveform.ts. The waves are drawn on the canvas there,
   // and the Cycle box is kept there too, since it follows the simulation
@@ -66,7 +67,8 @@
       <div class="wave-picker-empty">No signal matches.</div>
     {:else}
       {#each w.picker.items as v (v.path)}
-        <div class="wave-picker-item" class:on={v.on} data-path={v.path} onclick={() => waveToggleSignal(v.path)}><span>{v.on ? '✓' : '\u00a0'}</span><span>{v.path}</span><span
+        <div class="wave-picker-item" role="checkbox" tabindex="0" aria-checked={v.on}
+          onkeydown={e => activateOnKey(e, () => waveToggleSignal(v.path))} class:on={v.on} data-path={v.path} onclick={() => waveToggleSignal(v.path)}><span>{v.on ? '✓' : '\u00a0'}</span><span>{v.path}</span><span
           class="wave-picker-w">{v.width}</span></div>
       {/each}
       {#if w.picker.more}<div class="wave-picker-empty">{w.picker.more} more — narrow the filter.</div>{/if}

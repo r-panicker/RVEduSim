@@ -1,3 +1,4 @@
+import { viewEffects } from './view-effects';
 // The microarchitecture setting and the pipeline's settings: the hazard
 // unit's switches and the branch predictor, in Settings and on the
 // datapath strip, which show them from the pipeline state. The pipeline
@@ -5,11 +6,9 @@
 
 import { pipeline } from '../machine/pipeline';
 import { run } from '../machine/state';
-import { dpOnModeChange, dpOnStateChange } from './datapath';
-import { log } from './editor';
-import { openSettingsModal } from './execution';
+
+import { log } from './console';
 import { resetAll } from './run-control';
-import { byId } from './dom';
 import { redraw } from './views.svelte';
 
 // Switching microarchitecture starts the program again: a pipeline
@@ -32,7 +31,7 @@ export function setJsArch(name: string) {
   resetAll();
   log(JS_ARCH_LOG[a], 'info');
   pipeSettingsChanged();
-  if (typeof dpOnStateChange === 'function') dpOnStateChange();
+  viewEffects.dpOnStateChange();
 }
 export function pipeSetMode(on: boolean) { setJsArch(on ? 'pipe' : 'single'); }
 
@@ -42,7 +41,7 @@ export function pipeSetMode(on: boolean) { setJsArch(on ? 'pipe' : 'single'); }
 export function pipeSettingsChanged() {
   redraw('settings');
   redraw('datapath');
-  if (typeof dpOnModeChange === 'function') dpOnModeChange();
+  viewEffects.dpOnModeChange();
 }
 
 export function setPipeHazard(key: keyof typeof pipeline.hazards, on: boolean) {
@@ -59,14 +58,4 @@ export function setPipePredictor(part: Partial<typeof pipeline.predictor>) {
     resetAll();
   }
   pipeSettingsChanged();
-}
-
-// The strip's ⚙: Settings, scrolled to the microarchitecture card.
-export function openPipeSettings() {
-  openSettingsModal('simulator');
-  const card = byId<HTMLSelectElement>('simMicroarch').closest('.sim-card');
-  if (!card) return;
-  let sc = card.parentElement;
-  while (sc && sc.scrollHeight <= sc.clientHeight) sc = sc.parentElement;
-  if (sc) sc.scrollTop += card.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
 }

@@ -1,17 +1,24 @@
-// The Peripherals panel: section folding, LEDs, switches, push buttons,
-// 7-segment display, UART, OLED and accelerometer controls and status.
+// Peripheral display, section folding, inputs, UART delivery and OLED controls.
+
+import { viewEffects } from './view-effects';
+
+import { hdlOnUartInput } from '../hdl/inputs';
+import { hdlLiveSend } from '../hdl/live';
+import { hdlCurrentCycle } from '../hdl/seek';
+import { hdlActivity, hdlRec } from '../hdl/state';
+import { run, uart, ui } from '../machine/state';
+import { uartGapInstr } from '../machine/uart';
+
+import { byId } from './dom';
 
 import { HDL_STIM_ACCEL, HDL_STIM_DIP, HDL_STIM_PB, hdlAccelWord } from '../hdl/compile';
 import { hdlOnInputChanged } from '../hdl/inputs';
-import { hdlRefreshMmioView, hdlSendUartInput } from '../hdl/shared-ui';
-import { hdlActivity, hdlRec } from '../hdl/state';
+
 import { cpuHz } from '../machine/clock';
-import { oledBlankPage } from '../machine/oled';
-import { accel, board, clock, cpu, oled, run, uart, ui } from '../machine/state';
-import { uartGapInstr, uartNow, uartTickDelivery } from '../machine/uart';
-import { updateMemoryView } from './memory-register-views';
-import { byId } from './dom';
 import { MmioRegister } from '../machine/mmio';
+import { oledBlankPage } from '../machine/oled';
+import { accel, board, clock, cpu, oled } from '../machine/state';
+import { uartNow, uartTickDelivery } from '../machine/uart';
 import { redraw } from './views.svelte';
 
 // Fold/unfold state, per section: `folded` is the current visual
@@ -225,7 +232,7 @@ export function updatePeripherals() {
   updateClockLed();
   refreshPeriphPanel();
   updateOledCanvas();
-  hdlRefreshMmioView();
+  viewEffects.refreshMmioView();
 }
 
 export function updateAccelValues() {
@@ -402,7 +409,7 @@ export function queueUartInput() {
   setUartStatusNote('');
 
   updatePeripherals();
-  updateMemoryView();
+  viewEffects.updateMemoryView();
 }
 
 // The console's Send: HDL mode puts the bytes on the recording's timeline.
@@ -428,7 +435,7 @@ export function clearUartTx() {
   uart.rxDroppedTotal = 0;
   setUartStatusNote('');
   updatePeripherals();
-  updateMemoryView();
+  viewEffects.updateMemoryView();
 }
 
 export function toggleDip(idx: number) {
@@ -493,3 +500,29 @@ export const HEX_SEGMENTS: Record<string, number[]> = {
   'e': [1, 0, 0, 1, 1, 1, 1],
   'f': [1, 0, 0, 0, 1, 1, 1]
 };
+
+// Bytes typed into the console are stamped with the cycle they will
+// actually arrive at and appended to the timeline the testbench reads.
+// The JS engine's per-instruction delivery cannot run here - nothing
+// steps its counter - so the whole send is placed on the timeline at
+// once, one character time apart, and the testbench does the rest.
+export function hdlSendUartInput() {
+  const before = uart.pending.length;
+  queueUartInput();
+  // Take everything the base handler queued, plus anything it managed to
+  // hand straight to the holding register, and put it on the timeline.
+  const added = uart.pending.slice();
+  if (uart.rxFull && uart.pending.length >= before) added.unshift(uart.rxByte & 0xFF);
+  uart.pending = [];
+  uart.rxFull = false;
+  if (!added.length) { hdlOnUartInput(); return; }
+  const gap = uartGapInstr();
+  if (hdlActivity.live) {
+    for (const b of added) hdlLiveSend('in 5 ' + (((b & 0xFF) | (gap << 8)) >>> 0));
+    return;
+  }
+  const at = hdlCurrentCycle();
+  added.forEach((b, i) => hdlRec.rx.push({ cycle: at + i * gap, byte: b & 0xFF }));
+  setUartStatusNote(added.length > 1 ? 'Queued ' + added.length + ' bytes, ' + gap + ' cycles apart' : '');
+  hdlOnUartInput(added.length);
+}

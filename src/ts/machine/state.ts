@@ -4,9 +4,9 @@
 // variables.
 
 import type { ImmInfo } from '../asm/assembler';
+import { DEFAULT_BASE, DEFAULT_DATA_BASE } from './memory-map';
 import type { PeriphSnapshot } from './peripherals';
 import type { PipeRegs } from './pipeline';
-import { DEFAULT_BASE, DEFAULT_DATA_BASE } from './memory-map';
 
 export interface MemWrite { addr: number; size: number }
 

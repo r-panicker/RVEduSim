@@ -1,7 +1,7 @@
 // The Locals panel (C mode): each variable of the current function with its
 // stack address and live value.
 
-import { getCurrentCFunction } from '../c/compile';
+import { getCurrentCFunction } from '../c/locals';
 import { cProgram } from '../c/state';
 import { readMem, readMemSigned } from '../machine/memory';
 import { cpu } from '../machine/state';
@@ -25,13 +25,13 @@ function buildLocals(): { notice: LocalsNotice | null; rows: LocalsRow[] } {
   if (editorState.language !== 'c' || !cProgram.functionLocals || cProgram.functionLocals.size === 0) {
     return { notice: { k: editorState.language !== 'c' ? 'notC' : 'none' }, rows: [] };
   }
-  const curPc = (typeof cpu.pc !== 'undefined') ? (cpu.pc >>> 0) : 0;
+  const curPc = ((cpu.pc >>> 0));
   const fn = getCurrentCFunction(curPc);
   if (!fn || !fn.vars.length) return { notice: fn ? { k: 'noVars', fn: fn.name } : { k: 'noFn' }, rows: [] };
   if (curPc <= fn.framePtrAddr) {
     return { notice: { k: 'entering', fn: fn.name, addr: '0x' + fn.framePtrAddr.toString(16).padStart(8, '0') }, rows: [] };
   }
-  const s0 = (typeof cpu.regs !== 'undefined') ? (cpu.regs[8] >>> 0) : 0;
+  const s0 = ((cpu.regs[8] >>> 0));
   const rows: LocalsRow[] = [];
   fn.vars.forEach(v => {
     const addr = (s0 + v.offset) >>> 0;

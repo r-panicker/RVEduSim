@@ -16,10 +16,9 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
     resources: 'usable',
     url: 'http://localhost:8080/index.html',
     beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -51,18 +50,18 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
 
   // --- 1. ASM Mode: circle_accel ---
   console.log('\n[1] Testing circle_accel in Assembly Mode...');
-  win.setLanguageMode('asm');
-  await win.loadExample('circle_accel');
-  const mc1 = win.assembleOnly();
+  win.rvsimTest.setLanguageMode('asm');
+  await win.rvsimTest.loadExample('circle_accel');
+  const mc1 = win.rvsimTest.assembleOnly();
   console.log(`  - Assembled items (code + data): ${mc1.length}`);
   if (mc1.length !== 138) throw new Error(`Expected 138 assembled items, got ${mc1.length}`);
   
   // Set Accel input
   const xSlider = win.document.getElementById('accelXSlider');
   if (xSlider) xSlider.value = 64;
-  win.updateAccelValues();
+  win.rvsimTest.updateAccelValues();
 
-  for (let s = 0; s < 4000; s++) win.executeOne();
+  for (let s = 0; s < 4000; s++) win.rvsimTest.executeOne();
 
   const term1 = win.document.getElementById('uartTerminal');
   const uart1 = term1 ? term1.textContent : '';
@@ -72,8 +71,8 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
   }
 
   let circlePixels = 0;
-  for (let i = 0; i < win.oled.frontBuffer.length; i += 4) {
-    if (win.oled.frontBuffer[i] > 0 || win.oled.frontBuffer[i+1] > 0 || win.oled.frontBuffer[i+2] > 0) circlePixels++;
+  for (let i = 0; i < win.rvsimTest.oled.frontBuffer.length; i += 4) {
+    if (win.rvsimTest.oled.frontBuffer[i] > 0 || win.rvsimTest.oled.frontBuffer[i+1] > 0 || win.rvsimTest.oled.frontBuffer[i+2] > 0) circlePixels++;
   }
   console.log(`  - Circle pixels rendered on OLED: ${circlePixels}`);
   if (circlePixels === 0) throw new Error('No pixels rendered for circle_accel');
@@ -81,16 +80,16 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
 
   // --- 2. ASM Mode: image_display_accel ---
   console.log('\n[2] Testing image_display_accel in Assembly Mode...');
-  await win.loadExample('image_display_accel');
-  const mc2 = win.assembleOnly();
+  await win.rvsimTest.loadExample('image_display_accel');
+  const mc2 = win.rvsimTest.assembleOnly();
   console.log(`  - Assembled items (code + data): ${mc2.length}`);
   if (mc2.length !== 183) throw new Error(`Expected 183 assembled items, got ${mc2.length}`);
 
-  for (let s = 0; s < 75000; s++) win.executeOne();
+  for (let s = 0; s < 75000; s++) win.rvsimTest.executeOne();
 
   let imgPixels = 0;
-  for (let i = 0; i < win.oled.frontBuffer.length; i += 4) {
-    if (win.oled.frontBuffer[i] > 0 || win.oled.frontBuffer[i+1] > 0 || win.oled.frontBuffer[i+2] > 0) imgPixels++;
+  for (let i = 0; i < win.rvsimTest.oled.frontBuffer.length; i += 4) {
+    if (win.rvsimTest.oled.frontBuffer[i] > 0 || win.rvsimTest.oled.frontBuffer[i+1] > 0 || win.rvsimTest.oled.frontBuffer[i+2] > 0) imgPixels++;
   }
   console.log(`  - Image pixels rendered on OLED: ${imgPixels}`);
   if (imgPixels !== 6144) throw new Error(`Expected 6144 pixels, got ${imgPixels}`);
@@ -98,13 +97,13 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
 
   // --- 3. C Mode: circle_accel_c ---
   console.log('\n[3] Testing circle_accel_c in C Mode...');
-  win.setLanguageMode('c');
-  await win.loadExample('circle_accel_c');
-  const mc3 = await win.assembleOnly();
+  win.rvsimTest.setLanguageMode('c');
+  await win.rvsimTest.loadExample('circle_accel_c');
+  const mc3 = await win.rvsimTest.assembleOnly();
   console.log(`  - Assembled items (code + data): ${mc3.length}`);
   if (mc3.length !== 299) throw new Error(`Expected 299 assembled items, got ${mc3.length}`);
 
-  for (let s = 0; s < 60000; s++) win.executeOne();
+  for (let s = 0; s < 60000; s++) win.rvsimTest.executeOne();
 
   const term3 = win.document.getElementById('uartTerminal');
   const uart3 = term3 ? term3.textContent : '';
@@ -117,8 +116,8 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
   // through a page exchange and its copy - a count alone would not notice if
   // double buffering swallowed the drawing.
   let circleCPixels = 0;
-  for (let i = 0; i < win.oled.frontBuffer.length; i += 4) {
-    if (win.oled.frontBuffer[i] > 0 || win.oled.frontBuffer[i+1] > 0 || win.oled.frontBuffer[i+2] > 0) circleCPixels++;
+  for (let i = 0; i < win.rvsimTest.oled.frontBuffer.length; i += 4) {
+    if (win.rvsimTest.oled.frontBuffer[i] > 0 || win.rvsimTest.oled.frontBuffer[i+1] > 0 || win.rvsimTest.oled.frontBuffer[i+2] > 0) circleCPixels++;
   }
   console.log(`  - Circle pixels presented on OLED: ${circleCPixels}`);
   if (circleCPixels !== 2533) throw new Error(`Expected 2533 pixels, got ${circleCPixels}`);
@@ -126,16 +125,16 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
 
   // --- 4. C Mode: image_display_c ---
   console.log('\n[4] Testing image_display_c in C Mode...');
-  await win.loadExample('image_display_c');
-  const mc4 = await win.assembleOnly();
+  await win.rvsimTest.loadExample('image_display_c');
+  const mc4 = await win.rvsimTest.assembleOnly();
   console.log(`  - Assembled items (code + data): ${mc4.length}`);
   if (mc4.length !== 658) throw new Error(`Expected 658 assembled items, got ${mc4.length}`);
 
-  for (let s = 0; s < 200000; s++) win.executeOne();
+  for (let s = 0; s < 200000; s++) win.rvsimTest.executeOne();
 
   let cImgPixels = 0;
-  for (let i = 0; i < win.oled.frontBuffer.length; i += 4) {
-    if (win.oled.frontBuffer[i] > 0 || win.oled.frontBuffer[i+1] > 0 || win.oled.frontBuffer[i+2] > 0) cImgPixels++;
+  for (let i = 0; i < win.rvsimTest.oled.frontBuffer.length; i += 4) {
+    if (win.rvsimTest.oled.frontBuffer[i] > 0 || win.rvsimTest.oled.frontBuffer[i+1] > 0 || win.rvsimTest.oled.frontBuffer[i+2] > 0) cImgPixels++;
   }
   console.log(`  - Image pixels rendered on OLED: ${cImgPixels}`);
   if (cImgPixels !== 6144) throw new Error(`Expected 6144 pixels, got ${cImgPixels}`);

@@ -23,7 +23,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'applic
 function serve() {
   // The page is the minified build, with its styles and script inline;
   // everything it fetches comes from the repository.
-  const page = require('../tools/page').inlinePage({ minify: true });
+  const page = require('../tools/page').inlinePage({ testApi: true, minify: true });
   const server = http.createServer((req, res) => {
     const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (name === '/index.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(page); return; }
@@ -41,7 +41,7 @@ const sources = fs.readdirSync(RV).filter(f => /\.v$/.test(f))
 (async () => {
   const server = await serve();
   const url = 'http://127.0.0.1:' + server.address().port + '/index.html';
-  const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' });
+  const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: process.env.CHROME_CHANNEL || 'chrome' }) });
   try {
     console.log('===========================================================');
     console.log('📁 THE HDL FOLDER PICKER IN CHROME');
@@ -55,7 +55,7 @@ const sources = fs.readdirSync(RV).filter(f => /\.v$/.test(f))
         (await navigator.storage.getDirectory()).getDirectoryHandle('RV');
     });
     await page.goto(url);
-    await page.waitForFunction(() => typeof window.hdlPickFolder === 'function');
+    await page.waitForFunction(() => typeof window.rvsimTest.hdlPickFolder === 'function');
     await page.evaluate(async files => {
       const root = await navigator.storage.getDirectory();
       const dir = await root.getDirectoryHandle('RV', { create: true });
@@ -66,11 +66,11 @@ const sources = fs.readdirSync(RV).filter(f => /\.v$/.test(f))
     }, sources);
 
     console.log('\n[1] Picking a folder');
-    await page.evaluate(() => setSimEngineMode('hdl'));
+    await page.evaluate(() => window.rvsimTest.setSimEngineMode('hdl'));
     await page.waitForSelector('#hdlFolderBtn', { state: 'visible' });
     check('The button says folder…', (await page.textContent('#hdlFolderBtn')) === 'folder…');
     await page.click('#hdlFolderBtn');
-    await page.waitForFunction(() => getHdlFiles().length === 10, null, { timeout: 10000 });
+    await page.waitForFunction(() => window.rvsimTest.getHdlFiles().length === 10, null, { timeout: 10000 });
     check('The ten design files load, the testbenches do not', true);
     check('The note names the folder', /10 loaded from RV, Wrapper found/.test(await page.textContent('#hdlSourcesNote')));
 
@@ -82,34 +82,34 @@ const sources = fs.readdirSync(RV).filter(f => /\.v$/.test(f))
       const w = await h.createWritable(); await w.write(text + '\n// edited\n'); await w.close();
       window.dispatchEvent(new Event('focus'));
     });
-    const reloaded = await page.waitForFunction(() => getHdlFiles().find(f => f.name === 'ALU.v').src.endsWith('// edited\n'),
+    const reloaded = await page.waitForFunction(() => window.rvsimTest.getHdlFiles().find(f => f.name === 'ALU.v').src.endsWith('// edited\n'),
       null, { timeout: 5000 }).then(() => true, () => false);
     check('An edited file is picked up', reloaded);
     check('…and the console says so', /Reloaded from RV: ALU\.v changed/.test(await page.textContent('#console')));
 
     console.log('\n[3] The folder survives a reload');
     await page.reload();
-    const back = await page.waitForFunction(() => window.getHdlFiles && getHdlFiles().length === 10, null, { timeout: 10000 })
+    const back = await page.waitForFunction(() => window.rvsimTest.getHdlFiles && window.rvsimTest.getHdlFiles().length === 10, null, { timeout: 10000 })
       .then(() => true, () => false);
     check('The page reopens with the folder loaded', back);
-    await page.evaluate(() => hdlClearFiles());
+    await page.evaluate(() => window.rvsimTest.hdlClearFiles());
     await page.reload();
     await page.waitForTimeout(1000);
-    check('Clear files forgets it', (await page.evaluate(() => getHdlFiles().length)) === 0);
+    check('Clear files forgets it', (await page.evaluate(() => window.rvsimTest.getHdlFiles().length)) === 0);
     check('No page errors (' + errors.join('; ') + ')', errors.length === 0);
 
     console.log('\n[4] Without the File System Access API');
     const page2 = await ctx.newPage();
     await page2.addInitScript(() => { window.showDirectoryPicker = undefined; });
     await page2.goto(url);
-    await page2.waitForFunction(() => typeof window.hdlPickFolder === 'function');
-    await page2.evaluate(() => setSimEngineMode('hdl'));
+    await page2.waitForFunction(() => typeof window.rvsimTest.hdlPickFolder === 'function');
+    await page2.evaluate(() => window.rvsimTest.setSimEngineMode('hdl'));
     await page2.waitForSelector('#hdlFolderBtn', { state: 'visible' });
     check('The button explains that the folder is a copy',
       /pick the folder again/.test(await page2.getAttribute('#hdlFolderBtn', 'title')));
     const [chooser] = await Promise.all([page2.waitForEvent('filechooser'), page2.click('#hdlFolderBtn')]);
     await chooser.setFiles(RV);
-    const loaded2 = await page2.waitForFunction(() => getHdlFiles().length === 10, null, { timeout: 10000 })
+    const loaded2 = await page2.waitForFunction(() => window.rvsimTest.getHdlFiles().length === 10, null, { timeout: 10000 })
       .then(() => true, () => false);
     check('A folder chosen through the file input loads the same ten files', loaded2);
     check('…named after the folder', new RegExp('10 loaded from ' + path.basename(RV)).test(await page2.textContent('#hdlSourcesNote')));

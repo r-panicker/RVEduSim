@@ -34,7 +34,7 @@ const dom = new JSDOM(html, {
   runScripts: 'dangerously', resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true;
+    window.__RVSIM_EXTERNAL_CM6 = true;
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -330,14 +330,14 @@ const CASES = [
 
 // ---- Runner ----------------------------------------------------------------
 async function jsFrame(source) {
-  win.setSimEngineMode('js');
-  win.setLanguageMode('asm');
-  win.editor.value = source;
-  win.assembleOnly();
-  win.resetAll();
+  win.rvsimTest.setSimEngineMode('js');
+  win.rvsimTest.setLanguageMode('asm');
+  win.rvsimTest.editor.value = source;
+  win.rvsimTest.assembleOnly();
+  win.rvsimTest.resetAll();
   // Programs end on a self-loop, so step a fixed budget rather than running.
-  for (let i = 0; i < 400; i++) await win.stepOnce();
-  return Uint8Array.from(win.getOledBuffer());
+  for (let i = 0; i < 400; i++) await win.rvsimTest.stepOnce();
+  return Uint8Array.from(win.rvsimTest.getOledBuffer());
 }
 
 (async () => {
@@ -345,19 +345,19 @@ async function jsFrame(source) {
   console.log('🖥️  ONE-OFF: OLED modes, JS model vs RV/Wrapper.v via Icarus');
   console.log('===========================================================');
 
-  win.hdlSetSources(DESIGN.map(n => ({ name: n, src: fs.readFileSync(path.join(RV, n), 'utf8') })));
-  const rb = win.hdlDiscoverRegBank();
-  const run = await makeIcarus(win.hdlBuildTestbench({ regBankPath: rb }));
+  win.rvsimTest.hdlSetSources(DESIGN.map(n => ({ name: n, src: fs.readFileSync(path.join(RV, n), 'utf8') })));
+  const rb = win.rvsimTest.hdlDiscoverRegBank();
+  const run = await makeIcarus(win.rvsimTest.hdlBuildTestbench({ regBankPath: rb }));
   console.log('Testbench compiled; register bank at ' + rb + '\n');
 
   for (const c of CASES) {
     const source = PRE.concat(c.prog, HALT).join('\n');
-    console.log('── ' + c.name);
+    console.log('── ' + c.rvsimTest.name);
     console.log('   ' + c.note);
 
     const js = await jsFrame(source);
     // The HDL side needs the memory image the page built for this program.
-    const mem = win.hdlMemFiles().files;
+    const mem = win.rvsimTest.hdlMemFiles().files;
     const out = await run(['+CYCLES=800', '+TRACE=2'], mem);
     const { buf: hdl, writes } = hdlFrame(out);
 
@@ -380,7 +380,7 @@ async function jsFrame(source) {
       }
       if (bad.length > 6) console.log(`     … ${bad.length - 6} more`);
     }
-    check(`${c.name}: frame buffers identical`, bad.length === 0);
+    check(`${c.rvsimTest.name}: frame buffers identical`, bad.length === 0);
     console.log('');
   }
 

@@ -24,7 +24,7 @@ const dom = new JSDOM(html, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true;
+    window.__RVSIM_EXTERNAL_CM6 = true;
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -94,12 +94,12 @@ function assembles(as, line) {
 
 setTimeout(async () => {
   try {
-    win.setLanguageMode('asm');
-    win.editor.value = SRC;
-    win.assembleOnly();
-    const rows = win.program.machineCode.filter(m => m.bytes && !m.error);
+    win.rvsimTest.setLanguageMode('asm');
+    win.rvsimTest.editor.value = SRC;
+    win.rvsimTest.assembleOnly();
+    const rows = win.rvsimTest.program.machineCode.filter(m => m.bytes && !m.error);
     const by = Object.fromEntries(rows.map(m => [m.native, m]));
-    const readingsOf = n => win.eval('nativeImmReadings')(by[n] && by[n].imm) || [];
+    const readingsOf = n => win.eval("window.rvsimTest.nativeImmReadings")(by[n] && by[n].imm) || [];
     const tokenOf = n => (by[n] && by[n].immFrom >= 0) ? by[n].native.slice(by[n].immFrom, by[n].immTo) : null;
     const flat = n => readingsOf(n).map(r => r[0] + ' ' + r[1]).join(' · ');
 
@@ -136,7 +136,7 @@ setTimeout(async () => {
     check('and an R-type instruction is too', readingsOf('add x12, x5, x6').length === 0);
 
     console.log('\n[4] The column itself is unchanged');
-    win.switchTab('disassembly');
+    win.rvsimTest.switchTab('disassembly');
     await new Promise(r => setTimeout(r, 200));
     const cells = [...doc.querySelectorAll('.code-list td.native')];
     const texts = cells.map(c => c.textContent.trim());

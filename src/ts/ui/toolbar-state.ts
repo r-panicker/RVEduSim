@@ -1,8 +1,5 @@
-// What the header, the toolbar and its status line show (Toolbar.svelte).
-// Several modules own a part of it: run-control.ts the buttons' states,
-// hdl/shared-ui.ts HDL mode's overrides of them, datapath.ts the Datapath/
-// Waveform button, hdl/sources.ts the Verilog chip, editor.ts the status
-// message and execution.ts the metrics. Each sets its part and redraws.
+// Shared toolbar model. Execution, HDL, source readiness, console status and
+// metrics controllers each update their part before requesting a redraw.
 
 import { redraw } from './views.svelte';
 

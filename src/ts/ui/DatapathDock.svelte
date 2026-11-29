@@ -1,6 +1,6 @@
 <script lang="ts">
   // The datapath strip: its header, the caption, and the diagrams (from
-  // src/figures; the pipelined ones are written by tools/pdp_build.py),
+  // src/figures),
   // with the field encodings beside them and the pipeline timeline. The
   // diagrams are animated by datapath.ts, which also keeps the caption,
   // encodings and timeline in dpPanel.
@@ -8,7 +8,7 @@
   import pipelined from '../../figures/datapath-pipelined.svg';
   import pipelinedBp from '../../figures/datapath-pipelined-bp.svg';
   import { viewRev } from './views.svelte';
-  import { dpHeader, dpPanel, dpDockMounted, dpPlaceEncoding, onDpBodyClick } from './datapath';
+  import { dpHeader, dpPanel, dpDockMounted, dpPlaceEncoding, onDpBodyClick, onDpBodyKey } from './datapath';
   import DatapathHeader from './DatapathHeader.svelte';
   import DpEncoding from './DpEncoding.svelte';
   import DpTimeline from './DpTimeline.svelte';
@@ -30,8 +30,8 @@
 <div class="dp-dock" id="dpDock" style:flex={flex}>
   <DatapathHeader />
   <div class="dp-caption" id="dpCaption">{@html caption}</div>
-  <div class="dp-body" id="dpBody" class:dp-enc-side={encPlace === 'side'} class:dp-enc-below={encPlace === 'below'}
-    bind:this={body} onclick={onDpBodyClick}>
+  <div role="presentation" class="dp-body" id="dpBody" class:dp-enc-side={encPlace === 'side'} class:dp-enc-below={encPlace === 'below'}
+    bind:this={body} onclick={onDpBodyClick} onkeydown={onDpBodyKey}>
     <DpEncoding />
     {@html single}{@html pipelined}{@html pipelinedBp}
     <DpTimeline />

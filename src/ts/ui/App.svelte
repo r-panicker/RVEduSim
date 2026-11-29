@@ -2,11 +2,11 @@
   // The page. The editor's column (toolbar, editor, console) and the dock
   // side by side, the waveform and datapath strips across the bottom (in
   // their panel tabs on a phone instead), and the dialogs. CodeMirror is
-  // created in #cmEditorContainer at boot (find-replace.ts).
+  // created in #cmEditorContainer by editor-controller.ts at boot.
   import { viewRev } from './views.svelte';
   import { dockView } from './panels';
   import { pageLayout, pageMode, PAGE_MODE_CLASS } from './page-layout';
-  import { onMainSplitterDown, onMainSplitterMove, onMainSplitterUp } from './editor';
+  import { onMainSplitterDown, onMainSplitterMove, onMainSplitterUp } from "./editor-layout";
   import { onConsoleResizeStart, setConsoleHeight, CONSOLE_H_DEFAULT } from './engine-mode';
   import { onWaveResizeStart, onWaveResizeReset } from './waveform';
   import { onDpResizeStart, onDpResizeReset } from './datapath';
@@ -48,11 +48,11 @@
           <div id="cmEditorContainer" style="flex:1;height:100%;min-height:0;overflow:hidden;position:relative;"></div>
         </div>
       </div>
-      <div class="console-resizer" id="consoleResizer" title="Drag to resize the console · double-click to reset"
+      <div role="separator" aria-orientation="horizontal" aria-label="Console divider" class="console-resizer" id="consoleResizer" title="Drag to resize the console · double-click to reset"
         onpointerdown={onConsoleResizeStart} ondblclick={() => setConsoleHeight(CONSOLE_H_DEFAULT, true)}></div>
       <Console />
     </div>
-    <div class="splitter" id="mainSplitter" title="Drag to resize" onpointerdown={onMainSplitterDown}
+    <div role="separator" aria-orientation="vertical" aria-label="Editor and panels divider" class="splitter" id="mainSplitter" title="Drag to resize" onpointerdown={onMainSplitterDown}
       onpointermove={onMainSplitterMove} onpointerup={onMainSplitterUp} onpointercancel={onMainSplitterUp}></div>
     <div class="right-panel" style:width={dockW === null ? null : dockW + 'px'}>
       <PanelDock />
@@ -63,12 +63,12 @@
     <!-- The waveform strip spans the full window width rather than sitting
          with the side panels: how many cycles fit across is what limits a
          waveform. -->
-    <div class="wave-resizer" id="waveResizer" title="Drag to resize · double-click to reset"
+    <div role="separator" aria-orientation="horizontal" aria-label="Waveform divider" class="wave-resizer" id="waveResizer" title="Drag to resize · double-click to reset"
       onpointerdown={onWaveResizeStart} ondblclick={onWaveResizeReset}></div>
     <Waveform />
     <!-- The datapath strip: the single-cycle microarchitecture, animated for
          the instruction at the PC, or the pipelined one, a cycle at a time. -->
-    <div class="wave-resizer dp-resizer" id="dpResizer" title="Drag to resize · double-click to reset"
+    <div role="separator" aria-orientation="horizontal" aria-label="Datapath divider" class="wave-resizer dp-resizer" id="dpResizer" title="Drag to resize · double-click to reset"
       onpointerdown={onDpResizeStart} ondblclick={onDpResizeReset}></div>
     <DatapathDock />
   {/if}

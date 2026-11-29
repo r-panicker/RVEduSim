@@ -1,7 +1,5 @@
-// What is on window besides the modules' exports: the CodeMirror 6 bundle
-// (ui/cm6-loader.ts loads it), the desktop app's bridge (desktop/app/src/
-// rvnative.js), the hooks the test suites set before the page loads, and
-// the editor objects the page leaves there for them.
+// External browser integrations and fixture configuration. Simulator inspection
+// is declared separately in testing/globals.d.ts and omitted from production.
 
 // The CodeMirror 6 bundle (riscv_simulator_tests/cm6_entry.js): every export of
 // the packages it is built from, at the versions package.json pins, on one object.
@@ -58,13 +56,11 @@ interface GodboltResponse {
 interface Window {
   CM6?: CM6Bundle;
   rvNative?: RvNative;
-  __CM6_DISABLE_CDN?: boolean;
+  __RVSIM_EXTERNAL_CM6?: boolean;
   // A test's stand-in for Compiler Explorer: a response, or a function of the source.
   __mockGodboltResponse?: GodboltResponse | ((source: string) => GodboltResponse);
   // The File System Access API, in Chromium.
   showDirectoryPicker?: (opts?: { id?: string; mode?: 'read' | 'readwrite' }) => Promise<DirHandle>;
-  cmEditor?: import('@codemirror/view').EditorView;
-  languageCompartment?: import('@codemirror/state').Compartment;
 }
 
 // A drawing in src/figures, imported as its markup (tools/bundle.js).
@@ -72,3 +68,7 @@ declare module '*.svg' {
   const markup: string;
   export default markup;
 }
+
+// Public example source files included in the application bundle.
+declare module '*.asm' { const source: string; export default source; }
+declare module '*.c' { const source: string; export default source; }

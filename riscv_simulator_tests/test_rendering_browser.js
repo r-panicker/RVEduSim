@@ -8,7 +8,7 @@ const { buildPage } = require('../tools/page');
 const ROOT = path.resolve(__dirname, '..');
 
 (async () => {
-  const built = buildPage({ minify: true });
+  const built = buildPage({ testApi: true, minify: true });
   const assets = { '/sim/index.html': [built.html, 'text/html'], '/sim/app.js': [built.js, 'text/javascript'], '/sim/app.css': [built.css, 'text/css'] };
   const server = http.createServer((req, res) => {
     const name = new URL(req.url, 'http://local').pathname;
@@ -31,22 +31,22 @@ const ROOT = path.resolve(__dirname, '..');
     const page = await browser.newPage();
     await page.route('https://**/*', route => route.abort());
     await page.goto(`http://127.0.0.1:${server.address().port}/sim/index.html`);
-    await page.waitForFunction(() => window.editorState?.cm);
+    await page.waitForFunction(() => window.rvsimTest.editorState?.cm);
     // The assertions below use the real layout engine, not jsdom geometry.
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
     await page.evaluate(() => {
-      layout.codeSize = 0x10000;
-      editor.value = '.text\nj target\n' + 'addi x5, x5, 1\n'.repeat(500) + '\ntarget:\naddi x5, x5, 1\nhalt: j halt\n';
-      assembleOnly();
-      for (const name of ['memory', 'registers', 'disassembly']) setPanelVisible(name, true);
+      window.rvsimTest.layout.codeSize = 0x10000;
+      window.rvsimTest.editor.value = '.text\nj target\n' + 'addi x5, x5, 1\n'.repeat(500) + '\ntarget:\naddi x5, x5, 1\nhalt: j halt\n';
+      window.rvsimTest.assembleOnly();
+      for (const name of ['memory', 'registers', 'disassembly']) window.rvsimTest.setPanelVisible(name, true);
     });
     const current = () => page.evaluate(() => {
       const row = document.querySelector('#disassemblyDisplay .current-native');
       const body = row.closest('.panel-body');
       const r = row.getBoundingClientRect(), b = body.getBoundingClientRect();
       const header = document.querySelector('#disassemblyDisplay thead').getBoundingClientRect();
-      return { pc: cpu.pc, base: layout.baseAddress, target: program.labels.target, visible: r.top >= b.top + header.height - 2 && r.bottom <= b.bottom + 2 };
+      return { pc: window.rvsimTest.cpu.pc, base: window.rvsimTest.layout.baseAddress, target: window.rvsimTest.program.labels.target, visible: r.top >= b.top + header.height - 2 && r.bottom <= b.bottom + 2 };
     });
     await page.click('#btnStep');
     let c = await current();
@@ -55,49 +55,62 @@ const ROOT = path.resolve(__dirname, '..');
     c = await current();
     assert.equal(c.pc, c.base); assert.ok(c.visible, 'Back scrolls the restored PC into view');
     await page.focus('#memAddr');
-    await page.evaluate(() => stepOnce());
+    await page.evaluate(() => window.rvsimTest.stepOnce());
     assert.equal(await page.evaluate(() => document.activeElement.id), 'memAddr', 'view batch preserves input focus');
-    await page.evaluate(() => stepBack());
+    await page.evaluate(() => window.rvsimTest.stepBack());
 
     const width = await page.evaluate(() => {
-      setMemViewMode('word');
-      const before = memHexNaturalW;
-      for (let i=0;i<3;i++) updateMemoryView();
-      const stable = memHexNaturalW;
-      setMemViewMode('bytes');
-      const bytes = memHexNaturalW;
+      window.rvsimTest.setMemViewMode('word');
+      const before = window.rvsimTest.memHexNaturalW;
+      for (let i=0;i<3;i++) window.rvsimTest.updateMemoryView();
+      const stable = window.rvsimTest.memHexNaturalW;
+      window.rvsimTest.setMemViewMode('bytes');
+      const bytes = window.rvsimTest.memHexNaturalW;
       const block = document.querySelector('#memView .mem-hex-block');
       block.style.fontSize = '26px';
       document.fonts.dispatchEvent(new Event('loadingdone'));
-      return { before, stable, bytes, enlarged: memHexNaturalW };
+      return { before, stable, bytes, enlarged: window.rvsimTest.memHexNaturalW };
     });
     assert.ok(width.before > 0); assert.equal(width.stable, width.before);
     assert.notEqual(width.bytes, width.before, 'mode change remeasures the natural width');
     assert.ok(width.enlarged > width.bytes, 'font loading invalidates cached geometry');
     await page.setViewportSize({ width: 412, height: 860 });
-    await page.evaluate(() => switchTab('memory'));
+    await page.evaluate(() => window.rvsimTest.switchTab('memory'));
     assert.ok(await page.isVisible('#memAddr'));
     await page.setViewportSize({ width: 1400, height: 900 });
-    await page.evaluate(() => { setMemViewMode('word'); stepOnce(); });
+    await page.evaluate(() => { window.rvsimTest.setMemViewMode('word'); window.rvsimTest.stepOnce(); });
     c = await current();
     assert.equal(c.pc, c.target); assert.ok(c.visible, 'layout and autoscroll survive mobile/desktop transitions');
 
+    await page.evaluate(() => window.rvsimTest.setPanelVisible('peripherals', true));
+    const periphHeader = page.locator('.periph-title').first();
+    const expanded = await periphHeader.getAttribute('aria-expanded');
+    await periphHeader.focus();
+    await periphHeader.press('Enter');
+    assert.notEqual(await periphHeader.getAttribute('aria-expanded'), expanded);
+    if ((await periphHeader.getAttribute('aria-expanded')) === 'false') await periphHeader.press('Space');
+    const dip = page.locator('#dip0');
+    const dipBefore = await dip.getAttribute('aria-checked');
+    await dip.focus();
+    await dip.press('Space');
+    assert.notEqual(await dip.getAttribute('aria-checked'), dipBefore, 'DIP keyboard activation updates its state');
+
     const queued = await page.evaluate(() => {
-      clearLog(); for (let i=0;i<1000;i++) log('browser line ' + i);
-      return { model:consoleLines.length, dom:document.querySelector('#console').children.length };
+      window.rvsimTest.clearLog(); for (let i=0;i<1000;i++) window.rvsimTest.log('browser line ' + i);
+      return { model:window.rvsimTest.consoleLines.length, dom:document.querySelector('#console').children.length };
     });
     assert.equal(queued.model, 1000); assert.equal(queued.dom, 0);
     await page.waitForFunction(() => document.querySelector('#console').children.length === 1000);
-    await page.evaluate(() => { log('will be cleared'); clearLog(); });
+    await page.evaluate(() => { window.rvsimTest.log('will be cleared'); window.rvsimTest.clearLog(); });
     await page.waitForTimeout(50);
     assert.equal(await page.locator('#console').textContent(), '');
-    await page.evaluate(() => { for (let i=0;i<CONSOLE_LIMIT;i++) log('capacity ' + i); });
-    await page.waitForFunction(() => document.querySelector('#console').children.length === CONSOLE_LIMIT);
-    await page.evaluate(() => { document.querySelector('#console').scrollTop = 0; log('latest at capacity'); });
+    await page.evaluate(() => { for (let i=0;i<window.rvsimTest.CONSOLE_LIMIT;i++) window.rvsimTest.log('capacity ' + i); });
+    await page.waitForFunction(() => document.querySelector('#console').children.length === window.rvsimTest.CONSOLE_LIMIT);
+    await page.evaluate(() => { document.querySelector('#console').scrollTop = 0; window.rvsimTest.log('latest at capacity'); });
     await page.waitForFunction(() => document.querySelector('#console').lastElementChild.textContent === 'latest at capacity');
     const capped = await page.evaluate(() => {
       const el = document.querySelector('#console');
-      return { count:el.children.length, dropped:consoleDropped, atBottom:el.scrollTop + el.clientHeight >= el.scrollHeight - 2 };
+      return { count:el.children.length, dropped:window.rvsimTest.consoleDropped, atBottom:el.scrollTop + el.clientHeight >= el.scrollHeight - 2 };
     });
     assert.equal(capped.count, 5000); assert.equal(capped.dropped, 1);
     assert.ok(capped.atBottom, 'the console still follows output when retained count stays constant');

@@ -50,10 +50,9 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
     resources: 'usable',
     url: 'http://localhost:8080/index.html',
     beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -86,25 +85,25 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
   // --- Test 1: ImageDisplay_autoadvance_accel.asm in Assembly Mode ---
   console.log('\n[1] Testing ImageDisplay_autoadvance_accel.asm in ASM Mode...');
   const imgAsmSource = fs.readFileSync(path.resolve(__dirname, '../examples/asm/ImageDisplay_autoadvance_accel.asm'), 'utf8');
-  win.setLanguageMode('asm');
-  win.editorState.cm.dispatch({
-    changes: { from: 0, to: win.editorState.cm.state.doc.length, insert: imgAsmSource }
+  win.rvsimTest.setLanguageMode('asm');
+  win.rvsimTest.editorState.cm.dispatch({
+    changes: { from: 0, to: win.rvsimTest.editorState.cm.state.doc.length, insert: imgAsmSource }
   });
-  const mcAsm = await win.assembleOnly();
+  const mcAsm = await win.rvsimTest.assembleOnly();
   console.log(`  - Assembled ASM: ${mcAsm.length} instructions.`);
 
   // Set accel data to tilt +X (+1g)
   const xSlider = win.document.getElementById('accelXSlider');
   if (xSlider) xSlider.value = 64;
-  win.updateAccelValues();
+  win.rvsimTest.updateAccelValues();
 
   // Execute 1 full frame (~50,000 instructions)
   for (let s = 0; s < 60000; s++) {
-    win.executeOne();
-    if (win.oled.col === 0 && win.oled.row === 0 && s > 40000) break;
+    win.rvsimTest.executeOne();
+    if (win.rvsimTest.oled.col === 0 && win.rvsimTest.oled.row === 0 && s > 40000) break;
   }
 
-  const asmBuffer = new Uint8Array(win.oled.frontBuffer);
+  const asmBuffer = new Uint8Array(win.rvsimTest.oled.frontBuffer);
   let asmNonZero = 0;
   for (let i = 0; i < asmBuffer.length; i += 4) {
     if (asmBuffer[i] > 0 || asmBuffer[i+1] > 0 || asmBuffer[i+2] > 0) asmNonZero++;
@@ -124,20 +123,20 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
   }
 
   win.__mockGodboltResponse = compileRes;
-  win.setLanguageMode('c');
-  const mcC = await win.compileAndAssembleC(imgCSource);
+  win.rvsimTest.setLanguageMode('c');
+  const mcC = await win.rvsimTest.compileAndAssembleC(imgCSource);
   console.log(`  - Compiled & Assembled C output: ${mcC.length} instructions.`);
 
-  win.clearOledDisplay();
+  win.rvsimTest.clearOledDisplay();
   if (xSlider) xSlider.value = 64;
-  win.updateAccelValues();
+  win.rvsimTest.updateAccelValues();
 
   for (let s = 0; s < 400000; s++) {
-    win.executeOne();
-    if (win.oled.col === 0 && win.oled.row === 0 && s > 150000) break;
+    win.rvsimTest.executeOne();
+    if (win.rvsimTest.oled.col === 0 && win.rvsimTest.oled.row === 0 && s > 150000) break;
   }
 
-  const cBuffer = new Uint8Array(win.oled.frontBuffer);
+  const cBuffer = new Uint8Array(win.rvsimTest.oled.frontBuffer);
   let cNonZero = 0;
   for (let i = 0; i < cBuffer.length; i += 4) {
     if (cBuffer[i] > 0 || cBuffer[i+1] > 0 || cBuffer[i+2] > 0) cNonZero++;
@@ -157,26 +156,26 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
 
   // --- Test 3: Reset Button Override & Wait Behavior ---
   console.log('\n[3] Testing Reset Button Override & Wait Behavior...');
-  win.setLanguageMode('asm');
-  await win.loadExample('circle_accel');
-  await win.assembleOnly();
+  win.rvsimTest.setLanguageMode('asm');
+  await win.rvsimTest.loadExample('circle_accel');
+  await win.rvsimTest.assembleOnly();
 
   // Start execution with runProgram()
   console.log('  - Starting continuous execution of circle_accel (infinite loop)...');
-  win.runProgram();
+  win.rvsimTest.runProgram();
   await new Promise(r => setTimeout(r, 20));
 
-  console.log(`  - Simulator running state: ${win.run.running}`);
-  if (!win.run.running) {
+  console.log(`  - Simulator running state: ${win.rvsimTest.run.running}`);
+  if (!win.rvsimTest.run.running) {
     throw new Error('Expected simulator to be actively running');
   }
 
   // Press Reset while running
   console.log('  - Pressing Reset (resetAll())...');
-  win.resetAll();
+  win.rvsimTest.resetAll();
 
   // Verify simulator is stopped and waiting for user
-  const isRunningAfterReset = win.run.running;
+  const isRunningAfterReset = win.rvsimTest.run.running;
   console.log(`  - Is running after reset: ${isRunningAfterReset} (expected false)`);
   if (isRunningAfterReset) {
     throw new Error('Reset failed to stop running execution!');
@@ -190,7 +189,7 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
 
   // Wait 100ms to ensure no pending setTimeout resumed execution
   await new Promise(r => setTimeout(r, 100));
-  if (win.run.running) {
+  if (win.rvsimTest.run.running) {
     throw new Error('Execution unexpectedly resumed in background after reset!');
   }
   console.log('✅ Reset button cleanly halts execution and waits for user to run again!');

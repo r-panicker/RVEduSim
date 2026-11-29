@@ -30,7 +30,7 @@ jobs:
           node-version: 22
 
       - name: Build the page
-        run: npm ci && npm run build
+        run: npm ci && npm run typecheck && npm run build
 
       # riscv_simulator.html, the page's old address, forwards to the index.
       - name: Assemble the site

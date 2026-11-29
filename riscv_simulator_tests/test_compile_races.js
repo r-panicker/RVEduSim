@@ -11,7 +11,7 @@ const dom = new JSDOM(html, {
   runScripts: 'dangerously', resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(w) {
-    w.__CM6_DISABLE_CDN = true;
+    w.__RVSIM_EXTERNAL_CM6 = true;
     w.addEventListener('DOMContentLoaded', () => {
       try { w.eval(CM6); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -49,59 +49,59 @@ const win = dom.window;
   // Deliberately ignores abort: the generation check must protect the
   // state even when a response/body is already in flight.
   win.fetch = (_url, options) => new Promise((resolve, reject) => pending.push({ resolve, reject, signal: options.signal }));
-  win.setLanguageMode('c');
-  win.editor.value = source(1);
-  const first = win.assembleOnly();
-  win.editor.value = source(2);
-  const second = win.assembleOnly();
+  win.rvsimTest.setLanguageMode('c');
+  win.rvsimTest.editor.value = source(1);
+  const first = win.rvsimTest.assembleOnly();
+  win.rvsimTest.editor.value = source(2);
+  const second = win.rvsimTest.assembleOnly();
   assert.ok(pending[0].signal.aborted);
   pending[1].resolve(response(2));
   await second;
-  const currentCode = win.cProgram.generatedAsm;
+  const currentCode = win.rvsimTest.cProgram.generatedAsm;
   pending[0].resolve(response(1));
   assert.equal(await first, null);
-  assert.equal(win.cProgram.source, source(2));
-  assert.equal(win.cProgram.generatedAsm, currentCode);
-  assert.equal(win.program.assembled, true);
+  assert.equal(win.rvsimTest.cProgram.source, source(2));
+  assert.equal(win.rvsimTest.cProgram.generatedAsm, currentCode);
+  assert.equal(win.rvsimTest.program.assembled, true);
 
   // Editing away and back still invalidates the old request, even though
   // the final fingerprint matches again.
   pending = [];
-  const edit = win.assembleOnly();
-  win.editor.value = source(3);
-  win.editor.value = source(2);
+  const edit = win.rvsimTest.assembleOnly();
+  win.rvsimTest.editor.value = source(3);
+  win.rvsimTest.editor.value = source(2);
   pending[0].resolve(response(2));
   assert.equal(await edit, null);
-  assert.equal(win.program.assembled, false);
+  assert.equal(win.rvsimTest.program.assembled, false);
 
   for (const [label, change] of [
-    ['reset', () => win.resetAll()],
-    ['language', () => win.setLanguageMode('asm')],
-    ['settings', () => { win.compilerConfig.opt = '-O2'; win.invalidateCompiledProgram('Compiler settings'); }],
-    ['layout', () => { win.layout.stackBase += 16; }],
+    ['reset', () => win.rvsimTest.resetAll()],
+    ['language', () => win.rvsimTest.setLanguageMode('asm')],
+    ['settings', () => { win.rvsimTest.compilerConfig.opt = '-O2'; win.rvsimTest.invalidateCompiledProgram('Compiler settings'); }],
+    ['layout', () => { win.rvsimTest.layout.stackBase += 16; }],
   ]) {
-    win.setLanguageMode('c');
-    win.editor.value = source(4);
+    win.rvsimTest.setLanguageMode('c');
+    win.rvsimTest.editor.value = source(4);
     pending = [];
-    const compile = win.assembleOnly();
+    const compile = win.rvsimTest.assembleOnly();
     change();
-    const afterChange = win.program.machineCode;
+    const afterChange = win.rvsimTest.program.machineCode;
     pending[0].resolve(response(4));
     assert.equal(await compile, null, label + ' discards stale compile');
-    assert.equal(win.program.machineCode, afterChange, label + ' preserves current program');
+    assert.equal(win.rvsimTest.program.machineCode, afterChange, label + ' preserves current program');
   }
 
   // A stale failure must not clear a successful newer compilation.
-  win.setLanguageMode('c');
-  win.editor.value = source(5);
+  win.rvsimTest.setLanguageMode('c');
+  win.rvsimTest.editor.value = source(5);
   pending = [];
-  const failure = win.assembleOnly(), success = win.assembleOnly();
+  const failure = win.rvsimTest.assembleOnly(), success = win.rvsimTest.assembleOnly();
   pending[1].resolve(response(5)); await success;
   pending[0].reject(new Error('old network failure')); await failure;
-  assert.equal(win.program.assembled, true);
-  assert.equal(win.cProgram.source, source(5));
+  assert.equal(win.rvsimTest.program.assembled, true);
+  assert.equal(win.rvsimTest.cProgram.source, source(5));
   console.log('PASS: superseded, edited, reset, language, settings, layout and failed C requests cannot overwrite newer state');
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => {
-  win.editorState.cm?.destroy();
+  win.rvsimTest.editorState.cm?.destroy();
   dom.window.close();
 });

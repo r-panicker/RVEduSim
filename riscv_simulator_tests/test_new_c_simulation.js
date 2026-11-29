@@ -49,10 +49,9 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
     resources: 'usable',
     url: 'http://localhost:8080/index.html',
     beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -91,8 +90,8 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
   }
 
   win.__mockGodboltResponse = circleCompileRes;
-  win.setLanguageMode('c');
-  const circleMc = await win.compileAndAssembleC(circleCSource);
+  win.rvsimTest.setLanguageMode('c');
+  const circleMc = await win.rvsimTest.compileAndAssembleC(circleCSource);
   console.log(`  - Circle C compiled: ${circleMc.length} instructions.`);
 
   // Set MMIO Accel reading (temp=25, x=0x40 = +1g, y=0, z=0x40 = 1g gravity)
@@ -100,11 +99,11 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
   if (xSlider) xSlider.value = 64;
   const tempSlider = win.document.getElementById('accelTempSlider');
   if (tempSlider) tempSlider.value = 25;
-  win.updateAccelValues();
+  win.rvsimTest.updateAccelValues();
 
   // Execute 6000 steps to send greeting message, update 7-seg, and draw initial circle
   for (let s = 0; s < 6000; s++) {
-    win.executeOne();
+    win.rvsimTest.executeOne();
   }
 
   const term1 = win.document.getElementById('uartTerminal');
@@ -114,7 +113,7 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
     throw new Error(`Expected UART output to contain "Tilt in various directions to see the colour change", got: ${JSON.stringify(uartText1)}`);
   }
 
-  const sevSegVal = win.readMem(0xFFFF0080, 4);
+  const sevSegVal = win.rvsimTest.readMem(0xFFFF0080, 4);
   console.log(`  - Seven-segment MMIO display value: 0x${(sevSegVal >>> 0).toString(16)}`);
   if ((sevSegVal >>> 0) !== 0x19400040) {
     throw new Error(`Expected 7-Segment MMIO 0x19400040, got 0x${(sevSegVal >>> 0).toString(16)}`);
@@ -122,8 +121,8 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
 
   // Check OLED buffer has circle pixels drawn
   let coloredPixels = 0;
-  for (let i = 0; i < win.oled.frontBuffer.length; i += 4) {
-    if (win.oled.frontBuffer[i] > 0 || win.oled.frontBuffer[i+1] > 0 || win.oled.frontBuffer[i+2] > 0) {
+  for (let i = 0; i < win.rvsimTest.oled.frontBuffer.length; i += 4) {
+    if (win.rvsimTest.oled.frontBuffer[i] > 0 || win.rvsimTest.oled.frontBuffer[i+1] > 0 || win.rvsimTest.oled.frontBuffer[i+2] > 0) {
       coloredPixels++;
     }
   }
@@ -144,22 +143,22 @@ const CM6_BUNDLE_SOURCE = fs.readFileSync(path.resolve(__dirname, 'cm6_bundle.mi
   }
 
   win.__mockGodboltResponse = compileRes;
-  win.setLanguageMode('c');
-  const imgMc = await win.compileAndAssembleC(imgCSource);
+  win.rvsimTest.setLanguageMode('c');
+  const imgMc = await win.rvsimTest.compileAndAssembleC(imgCSource);
   console.log(`  - ImageDisplay assembled: ${imgMc.length} instructions.`);
 
-  win.clearOledDisplay();
+  win.rvsimTest.clearOledDisplay();
   if (xSlider) xSlider.value = 64;
-  win.updateAccelValues();
+  win.rvsimTest.updateAccelValues();
 
   // Run steps through 1 frame (~175,000 steps for 6144 pixels + UART print)
   console.log('  - Executing simulation steps for ImageDisplay (Mode 5 Autoadvance)...');
   for (let s = 0; s < 400000; s++) {
-    win.executeOne();
-    if (win.oled.col === 0 && win.oled.row === 0 && s > 150000) break;
+    win.rvsimTest.executeOne();
+    if (win.rvsimTest.oled.col === 0 && win.rvsimTest.oled.row === 0 && s > 150000) break;
   }
 
-  const cBuffer = new Uint8Array(win.oled.frontBuffer);
+  const cBuffer = new Uint8Array(win.rvsimTest.oled.frontBuffer);
   let imgColoredPixels = 0;
   for (let i = 0; i < cBuffer.length; i += 4) {
     if (cBuffer[i] > 0 || cBuffer[i+1] > 0 || cBuffer[i+2] > 0) {

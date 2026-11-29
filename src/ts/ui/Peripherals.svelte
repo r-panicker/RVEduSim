@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { activateOnKey } from './keyboard-activate';
   // The Peripherals panel. What it shows comes from periphDisplay() in
   // peripherals.ts, re-read whenever the panel is told to redraw; what it
   // does on a click or a key is in peripherals.ts too.
@@ -15,7 +16,8 @@
 <div class="peripherals-grid">
   <!-- LEDs & DIP Switches Section (Top) -->
   <div class="periph-section" data-periph="ledDip" class:periph-folded={d.folded('ledDip')}>
-    <div class="periph-title" onclick={() => togglePeriphFold('ledDip')}
+    <div class="periph-title" role="button" tabindex="0" aria-expanded={!d.folded('ledDip')}
+      onkeydown={e => activateOnKey(e, () => togglePeriphFold('ledDip'))} onclick={() => togglePeriphFold('ledDip')}
       title="LED[15:9] = PC[8:2], LED[8] = Clock, LED[7:0] = User Output (0xFFFF0060 WO). DIP[15:0] = Switches (0xFFFF0064 RO).">
       LEDs (LED[15:0]) &amp; DIP Switches (SW[15:0])
     </div>
@@ -37,7 +39,8 @@
       <div class="dip-container" id="dipContainer">
         {#each LED_CELLS as c (c.i)}
           <div class="dip-cell">
-            <div class="dip-switch" class:on={d.dip(c.i)} id="dip{c.i}" onclick={() => toggleDip(c.i)}
+            <div class="dip-switch" class:on={d.dip(c.i)} id="dip{c.i}" role="checkbox" tabindex="0" aria-checked={d.dip(c.i)} aria-label="DIP switch {c.i}"
+              onkeydown={e => activateOnKey(e, () => toggleDip(c.i))} onclick={() => toggleDip(c.i)}
               title="DIP[{c.i}] (SW{c.i}) — Click to toggle ON/OFF">
               <div class="dip-rect-top"></div>
               <div class="dip-rect-bottom"></div>
@@ -55,15 +58,17 @@
   <!-- Push Buttons & 7-Segment Display Section -->
   <div class="periph-pair">
     <div class="periph-section" data-periph="pb" class:periph-folded={d.folded('pb')}>
-      <div class="periph-title" onclick={() => togglePeriphFold('pb')}
-        title="Push Buttons: Read at 0xFFFF0068 RO [Bit 0: BTNL, Bit 1: BTNC, Bit 2: BTNR]. Click to toggle, or hold J, K or L.">
+      <div class="periph-title" role="button" tabindex="0" aria-expanded={!d.folded('pb')}
+      onkeydown={e => activateOnKey(e, () => togglePeriphFold('pb'))} onclick={() => togglePeriphFold('pb')}
+        title="Push Buttons: Read at 0xFFFF0068 RO [Bit 2: BTNL, Bit 1: BTNC, Bit 0: BTNR]. Click to toggle, or hold J, K or L.">
         Push Buttons <span class="periph-addr">0xFFFF0068 RO</span>
       </div>
       <div id="pbContainer">
         <div class="btn-row">
           {#each PB_BUTTONS as b (b.bit)}
             <div class="pb-btn-wrap"><div class="pb-btn" class:pressed={d.pressed(b.bit)} id={b.id} title={b.title}
-              onclick={() => pbToggle(b.bit)}>{b.name}</div></div>
+              role="button" tabindex="0" aria-pressed={d.pressed(b.bit)}
+              onkeydown={e => activateOnKey(e, () => pbToggle(b.bit))} onclick={() => pbToggle(b.bit)}>{b.name}</div></div>
           {/each}
         </div>
       </div>
@@ -72,7 +77,8 @@
       </div>
     </div>
     <div class="periph-section" data-periph="sevseg" class:periph-folded={d.folded('sevseg')}>
-      <div class="periph-title" onclick={() => togglePeriphFold('sevseg')} title="7-Segment Display: 8-digit 32-bit hex display at 0xFFFF0080 WO.">
+      <div class="periph-title" role="button" tabindex="0" aria-expanded={!d.folded('sevseg')}
+      onkeydown={e => activateOnKey(e, () => togglePeriphFold('sevseg'))} onclick={() => togglePeriphFold('sevseg')} title="7-Segment Display: 8-digit 32-bit hex display at 0xFFFF0080 WO.">
         7-Segment Display <span class="periph-addr">0xFFFF0080 WO</span>
       </div>
       <div class="sevseg-container" id="sevsegContainer">
@@ -102,7 +108,8 @@
 
   <!-- UART Serial Console Section -->
   <div class="periph-section" id="uartSection" data-periph="uart" class:periph-folded={d.folded('uart')}>
-    <div class="periph-title" onclick={() => togglePeriphFold('uart')} style="display:flex;justify-content:space-between;align-items:center;gap:8px;"
+    <div class="periph-title" role="button" tabindex="0" aria-expanded={!d.folded('uart')}
+      onkeydown={e => activateOnKey(e, () => togglePeriphFold('uart'))} onclick={() => togglePeriphFold('uart')} style="display:flex;justify-content:space-between;align-items:center;gap:8px;"
       title="UART 16550 Serial Console (115200 8N1): 0xFFFF0000 RX_VALID (RO), 0xFFFF0004 RX (RO), 0xFFFF0008 TX_READY (RO), 0xFFFF000C TX (WO).">
       <span>UART Serial Console (115200 8N1) &nbsp;<span class="periph-addr"
           style="margin-left:4px;">0xFFFF0000–0xFFFF000C</span></span>
@@ -163,7 +170,8 @@
 
   <!-- 3-Axis Accelerometer & Temp Sensor Section -->
   <div class="periph-section" id="accelSection" data-periph="accel" class:periph-folded={d.folded('accel')}>
-    <div class="periph-title" onclick={() => togglePeriphFold('accel')}
+    <div class="periph-title" role="button" tabindex="0" aria-expanded={!d.folded('accel')}
+      onkeydown={e => activateOnKey(e, () => togglePeriphFold('accel'))} onclick={() => togglePeriphFold('accel')}
       style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;"
       title="3-Axis Accelerometer &amp; Temp: 0xFFFF0040 ACCEL_DATA RO ([31:24] Temp, [23:16] Z, [15:8] Y, [7:0] X), 0xFFFF0044 ACCEL_DREADY RO (Bit 0). Hold X/Y/Z/T, then , / . to adjust that axis.">
       <span>3-Axis Accelerometer &amp; Temp &nbsp;<span class="periph-addr"
@@ -218,7 +226,8 @@
 
   <!-- OLED 96x64 Pixel Display Section (Absolute Bottom) -->
   <div class="periph-section" id="oledSection" data-periph="oled" class:periph-folded={d.folded('oled')}>
-    <div class="periph-title" onclick={() => togglePeriphFold('oled')}
+    <div class="periph-title" role="button" tabindex="0" aria-expanded={!d.folded('oled')}
+      onkeydown={e => activateOnKey(e, () => togglePeriphFold('oled'))} onclick={() => togglePeriphFold('oled')}
       style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;"
       title="OLED 96x64 Display: 0xFFFF0020 OLED_COL WO (0-95), 0xFFFF0024 OLED_ROW WO (0-63), 0xFFFF0028 OLED_DATA WO, 0xFFFF002C OLED_CTRL WO, 0xFFFF0030 OLED_STATUS RO (bit 0 = swap pending).">
       <span>OLED 96x64 Pixel Display &nbsp;<span class="periph-addr"

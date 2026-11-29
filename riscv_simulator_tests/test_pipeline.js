@@ -24,7 +24,7 @@ const dom = new JSDOM(htmlContent, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true;
+    window.__RVSIM_EXTERNAL_CM6 = true;
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -54,23 +54,22 @@ const ev = (src) => win.eval(src);
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function assembleSrc(src) {
-  win.setLanguageMode('asm');
-  win.editor.value = src;
-  win.assembleOnly();
-  return ev('program.assembled');
+  win.rvsimTest.setLanguageMode('asm');
+  win.rvsimTest.editor.value = src;
+  win.rvsimTest.assembleOnly();
+  return ev("window.rvsimTest.program.assembled");
 }
 
 function setPipe(on, haz, bp) {
-  ev(`pipeline.arch = '${on ? 'pipe' : 'single'}'; pipeline.on = ${!!on}; pipeline.hazards = Object.assign({}, PIPE_HAZ_DEFAULT, ${JSON.stringify(haz || {})});
-      pipeline.predictor = Object.assign({}, PIPE_BP_DEFAULT, ${JSON.stringify(bp || {})})`);
+  ev("window.rvsimTest.pipeline.arch = '" + (on ? 'pipe' : 'single') + "'; window.rvsimTest.pipeline.on = " + (!!on) + "; window.rvsimTest.pipeline.hazards = Object.assign({}, window.rvsimTest.PIPE_HAZ_DEFAULT, " + (JSON.stringify(haz || {})) + ");\n      window.rvsimTest.pipeline.predictor = Object.assign({}, window.rvsimTest.PIPE_BP_DEFAULT, " + (JSON.stringify(bp || {})) + ")");
 }
 
 // Run the pipeline from reset until it finishes; returns the cycle count.
 function runPipe(cap = 20000) {
-  ev('resetAll()');
+  ev("window.rvsimTest.resetAll()");
   let c = 0;
-  while (!ev('pipeDone()') && c++ < cap) ev('pipeStep()');
-  return ev('cpu.totalCycles');
+  while (!ev("window.rvsimTest.pipeDone()") && c++ < cap) ev("window.rvsimTest.pipeStep()");
+  return ev("window.rvsimTest.cpu.totalCycles");
 }
 
 // Every kind of dependency the hazard unit handles, every instruction the
@@ -161,7 +160,7 @@ setTimeout(async () => {
     archSel.value = 'multi';
     archSel.dispatchEvent(new win.Event('change', { bubbles: true }));
     check('Settings\' pipeline and microarchitecture controls work before Settings is ever opened',
-      ev('pipeline.predictor.on') === true && ev('pipeline.arch') === 'multi');
+      ev("window.rvsimTest.pipeline.predictor.on") === true && ev("window.rvsimTest.pipeline.arch") === 'multi');
     bpBox.checked = false;
     bpBox.dispatchEvent(new win.Event('change', { bubbles: true }));
     archSel.value = 'single';
@@ -171,37 +170,37 @@ setTimeout(async () => {
     console.log('\n[1] With every hazard switch on, the pipeline matches the functional model');
     setPipe(false);
     if (!assembleSrc(HAZ)) throw new Error('hazard program did not assemble');
-    const done = ev('program.labels.done');
-    const fTrace = [JSON.stringify(Array.from(ev('cpu.regs')))];
+    const done = ev("window.rvsimTest.program.labels.done");
+    const fTrace = [JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs")))];
     let guard = 0;
-    while (ev('cpu.pc') !== done && guard++ < 2000) {
-      const n = ev('cpu.instructionCount');
-      win.executeOne();
-      if (ev('cpu.instructionCount') !== n) fTrace.push(JSON.stringify(Array.from(ev('cpu.regs'))));
+    while (ev("window.rvsimTest.cpu.pc") !== done && guard++ < 2000) {
+      const n = ev("window.rvsimTest.cpu.instructionCount");
+      win.rvsimTest.executeOne();
+      if (ev("window.rvsimTest.cpu.instructionCount") !== n) fTrace.push(JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs"))));
     }
-    const fRegs = Array.from(ev('cpu.regs'));
+    const fRegs = Array.from(ev("window.rvsimTest.cpu.regs"));
     fRegs[17] = 10;   // the pipeline also runs done's li a7, 10
-    const fMem = ev('Array.from({length: 12}, (_, i) => readMem(program.labels.buf + 4 * i, 4, true))');
-    const fFp = ev('Array.from(fpBits)');
+    const fMem = ev("Array.from({length: 12}, (_, i) => window.rvsimTest.readMem(window.rvsimTest.program.labels.buf + 4 * i, 4, true))");
+    const fFp = ev("Array.from(window.rvsimTest.fpBits)");
 
     for (const stall of ['all switches on']) {
       setPipe(true);
-      ev('resetAll()');
+      ev("window.rvsimTest.resetAll()");
       let bad = null, c = 0;
-      while (!ev('pipeDone()') && c++ < 5000) {
-        ev('pipeStep()');
-        const n = ev('cpu.instructionCount');
-        const r = JSON.stringify(Array.from(ev('cpu.regs')));
+      while (!ev("window.rvsimTest.pipeDone()") && c++ < 5000) {
+        ev("window.rvsimTest.pipeStep()");
+        const n = ev("window.rvsimTest.cpu.instructionCount");
+        const r = JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs")));
         if (n < fTrace.length && r !== fTrace[n] && !bad) bad = `after instruction ${n}, cycle ${c}`;
       }
       check(`[${stall} stall] every retirement leaves the registers the functional model has`, !bad, bad);
-      check(`[${stall} stall] the program exits through its ecall`, ev('pipeline.regs.exited') === true);
-      check(`[${stall} stall] final registers match`, JSON.stringify(Array.from(ev('cpu.regs'))) === JSON.stringify(fRegs));
+      check(`[${stall} stall] the program exits through its ecall`, ev("window.rvsimTest.pipeline.regs.exited") === true);
+      check(`[${stall} stall] final registers match`, JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs"))) === JSON.stringify(fRegs));
       check(`[${stall} stall] data memory matches`,
-        JSON.stringify(ev('Array.from({length: 12}, (_, i) => readMem(program.labels.buf + 4 * i, 4, true))')) === JSON.stringify(fMem));
-      check(`[${stall} stall] FP registers match`, JSON.stringify(ev('Array.from(fpBits)')) === JSON.stringify(fFp));
+        JSON.stringify(ev("Array.from({length: 12}, (_, i) => window.rvsimTest.readMem(window.rvsimTest.program.labels.buf + 4 * i, 4, true))")) === JSON.stringify(fMem));
+      check(`[${stall} stall] FP registers match`, JSON.stringify(ev("Array.from(window.rvsimTest.fpBits)")) === JSON.stringify(fFp));
       check(`[${stall} stall] retired the same instructions, plus the two that exit`,
-        ev('cpu.instructionCount') === fTrace.length + 1, ev('cpu.instructionCount') + ' vs ' + (fTrace.length + 1));
+        ev("window.rvsimTest.cpu.instructionCount") === fTrace.length + 1, ev("window.rvsimTest.cpu.instructionCount") + ' vs ' + (fTrace.length + 1));
     }
 
     // The bundled examples, which poll peripherals forever: registers after
@@ -210,21 +209,21 @@ setTimeout(async () => {
     for (const f of ['HelloWorld.asm', 'DIP_to_LED.asm', 'Circle_delay_accel.asm', 'ImageDisplay_autoadvance_accel.asm']) {
       setPipe(false);
       assembleSrc(fs.readFileSync(path.join(exDir, f), 'utf8'));
-      const trace = [JSON.stringify(Array.from(ev('cpu.regs')))];
+      const trace = [JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs")))];
       for (let i = 0; i < 1500; i++) {
-        const n = ev('cpu.instructionCount');
-        win.executeOne();
-        if (ev('cpu.instructionCount') !== n) trace.push(JSON.stringify(Array.from(ev('cpu.regs'))));
+        const n = ev("window.rvsimTest.cpu.instructionCount");
+        win.rvsimTest.executeOne();
+        if (ev("window.rvsimTest.cpu.instructionCount") !== n) trace.push(JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs"))));
       }
       setPipe(true);
-      ev('resetAll()');
+      ev("window.rvsimTest.resetAll()");
       let bad = null, c = 0;
-      while (ev('cpu.instructionCount') < trace.length - 1 && c++ < 8000) {
-        ev('pipeStep()');
-        const n = ev('cpu.instructionCount');
-        if (JSON.stringify(Array.from(ev('cpu.regs'))) !== trace[n]) { bad = `instruction ${n}, cycle ${c}`; break; }
+      while (ev("window.rvsimTest.cpu.instructionCount") < trace.length - 1 && c++ < 8000) {
+        ev("window.rvsimTest.pipeStep()");
+        const n = ev("window.rvsimTest.cpu.instructionCount");
+        if (JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs"))) !== trace[n]) { bad = `instruction ${n}, cycle ${c}`; break; }
       }
-      check(`${f}: ${trace.length - 1} retirements match`, !bad && ev('cpu.instructionCount') === trace.length - 1, bad);
+      check(`${f}: ${trace.length - 1} retirements match`, !bad && ev("window.rvsimTest.cpu.instructionCount") === trace.length - 1, bad);
     }
 
     // [2] The classic scenarios, cycle for cycle. A program of n instructions
@@ -233,112 +232,112 @@ setTimeout(async () => {
     const DATA = '.data\nbuf: .word 5, 0\n.text\nmain: la s0, buf\n';   // la is 2 instructions
     setPipe(true);
     assembleSrc(DATA + '    addi t0, x0, 1\n    addi t1, x0, 2\n    add t2, t0, t1\n');
-    check('5 instructions with only forwarded dependencies: 5 + 4 cycles', runPipe() === 9, ev('cpu.totalCycles'));
-    check('and the result is right', ev('cpu.regs[7]') === 3);
+    check('5 instructions with only forwarded dependencies: 5 + 4 cycles', runPipe() === 9, ev("window.rvsimTest.cpu.totalCycles"));
+    check('and the result is right', ev("window.rvsimTest.cpu.regs[7]") === 3);
 
     assembleSrc(DATA + '    lw t0, 0(s0)\n    add t1, t0, t0\n');
-    check('lw then a use: one stall cycle (4 + 4 + 1)', runPipe() === 9, ev('cpu.totalCycles'));
-    check('and the use gets the loaded value', ev('cpu.regs[6]') === 10);
+    check('lw then a use: one stall cycle (4 + 4 + 1)', runPipe() === 9, ev("window.rvsimTest.cpu.totalCycles"));
+    check('and the use gets the loaded value', ev("window.rvsimTest.cpu.regs[6]") === 10);
 
     assembleSrc(DATA + '    lw t0, 0(s0)\n    nop\n    add t1, t0, t0\n');
-    check('lw, one instruction, then a use: no stall', runPipe() === 9, ev('cpu.totalCycles'));
+    check('lw, one instruction, then a use: no stall', runPipe() === 9, ev("window.rvsimTest.cpu.totalCycles"));
 
     assembleSrc(DATA + '    beq x0, x0, t\n    addi a0, x0, 1\n    addi a0, x0, 2\nt:  addi a1, x0, 3\n');
     check('a taken branch flushes two: 4 retire, in 4 + 4 + 2 cycles',
-      runPipe() === 10 && ev('cpu.instructionCount') === 4, ev('cpu.totalCycles') + ' cycles, ' + ev('cpu.instructionCount') + ' retired');
-    check('and neither flushed instruction wrote', ev('cpu.regs[10]') === 0 && ev('cpu.regs[11]') === 3);
+      runPipe() === 10 && ev("window.rvsimTest.cpu.instructionCount") === 4, ev("window.rvsimTest.cpu.totalCycles") + ' cycles, ' + ev("window.rvsimTest.cpu.instructionCount") + ' retired');
+    check('and neither flushed instruction wrote', ev("window.rvsimTest.cpu.regs[10]") === 0 && ev("window.rvsimTest.cpu.regs[11]") === 3);
 
     assembleSrc(DATA + '    bne x0, x0, t\n    addi a0, x0, 1\nt:  addi a1, x0, 3\n');
-    check('a branch not taken costs nothing', runPipe() === 9, ev('cpu.totalCycles'));
+    check('a branch not taken costs nothing', runPipe() === 9, ev("window.rvsimTest.cpu.totalCycles"));
 
     assembleSrc(DATA + '    jal ra, t\n    addi a0, x0, 1\nt:  addi a1, x0, 3\n');
-    check('jal is resolved in Execute too: two flushed', runPipe() === 10, ev('cpu.totalCycles'));
+    check('jal is resolved in Execute too: two flushed', runPipe() === 10, ev("window.rvsimTest.cpu.totalCycles"));
 
     // The hazard unit's own signals.
     assembleSrc(DATA + '    addi t0, x0, 7\n    add t1, t0, x0\n    add t2, t0, x0\n    add t3, t0, x0\n');
-    ev('resetAll()');
+    ev("window.rvsimTest.resetAll()");
     const sigs = [];
-    for (let i = 0; i < 10; i++) { sigs.push(JSON.parse(ev('JSON.stringify(pipeEvaluate())'))); ev('pipeStep()'); }
+    for (let i = 0; i < 10; i++) { sigs.push(JSON.parse(ev("JSON.stringify(window.rvsimTest.pipeEvaluate())"))); ev("window.rvsimTest.pipeStep()"); }
     check('distance 1: ForwardAE = 10, from M', sigs.some(s => s.forwardAE === '10'));
     check('distance 2: ForwardAE = 01, from W', sigs.some(s => s.forwardAE === '01'));
     check('distance 3: Forward1D, W to D', sigs.some(s => s.forward1D));
-    check('all three read 7', ev('cpu.regs[6]') === 7 && ev('cpu.regs[7]') === 7 && ev('cpu.regs[28]') === 7);
+    check('all three read 7', ev("window.rvsimTest.cpu.regs[6]") === 7 && ev("window.rvsimTest.cpu.regs[7]") === 7 && ev("window.rvsimTest.cpu.regs[28]") === 7);
 
     assembleSrc(DATA + '    lw t0, 0(s0)\n    sw t0, 4(s0)\n');
     setPipe(true);
-    ev('resetAll()');
+    ev("window.rvsimTest.resetAll()");
     let sawM = false;
-    while (!ev('pipeDone()')) { if (ev('pipeEvaluate().forwardM')) sawM = true; ev('pipeStep()'); }
-    check('lw then sw of the loaded value: no stall, ForwardM copies it', ev('cpu.totalCycles') === 8 && sawM, ev('cpu.totalCycles'));
-    check('and memory gets the loaded word', ev('readMem(program.labels.buf + 4, 4, true)') === 5);
+    while (!ev("window.rvsimTest.pipeDone()")) { if (ev("window.rvsimTest.pipeEvaluate().forwardM")) sawM = true; ev("window.rvsimTest.pipeStep()"); }
+    check('lw then sw of the loaded value: no stall, ForwardM copies it', ev("window.rvsimTest.cpu.totalCycles") === 8 && sawM, ev("window.rvsimTest.cpu.totalCycles"));
+    check('and memory gets the loaded word', ev("window.rvsimTest.readMem(window.rvsimTest.program.labels.buf + 4, 4, true)") === 5);
     assembleSrc(DATA + '    lw t0, 0(s0)\n    sw x0, 4(t0)\n');
-    check('lw then sw using it as the address: that one stalls', runPipe() === 9, ev('cpu.totalCycles'));
+    check('lw then sw using it as the address: that one stalls', runPipe() === 9, ev("window.rvsimTest.cpu.totalCycles"));
     assembleSrc(DATA + '    lw x0, 0(s0)\n    add t1, x0, x0\n');
-    check('a load into x0 stalls nothing', runPipe() === 8, ev('cpu.totalCycles'));
+    check('a load into x0 stalls nothing', runPipe() === 8, ev("window.rvsimTest.cpu.totalCycles"));
     assembleSrc(DATA + '    lw t0, 0(s0)\n    lui t1, 0x28\n');   // lui's imm puts x5 in its rs1 field
-    check('nor does an instruction whose register field only looks like a match', runPipe() === 8, ev('cpu.totalCycles'));
+    check('nor does an instruction whose register field only looks like a match', runPipe() === 8, ev("window.rvsimTest.cpu.totalCycles"));
 
     // [3] Each switch, turned off, gives the answer that hardware would.
     console.log('\n[3] Each hazard switch off gives the wrong answer the hardware would');
     assembleSrc(DATA + '    addi t0, x0, 5\n    add t1, t0, t0\n');
     setPipe(true, { fwdE: false });
     runPipe();
-    check('no E forwarding: add reads t0 before addi has written it (0)', ev('cpu.regs[6]') === 0, ev('cpu.regs[6]'));
+    check('no E forwarding: add reads t0 before addi has written it (0)', ev("window.rvsimTest.cpu.regs[6]") === 0, ev("window.rvsimTest.cpu.regs[6]"));
 
     assembleSrc(DATA + '    addi t0, x0, 5\n    nop\n    nop\n    add t1, t0, t0\n');
     setPipe(true, { fwdD: false });
     runPipe();
-    check('no W-to-D forwarding: distance 3 reads the old register (0)', ev('cpu.regs[6]') === 0, ev('cpu.regs[6]'));
+    check('no W-to-D forwarding: distance 3 reads the old register (0)', ev("window.rvsimTest.cpu.regs[6]") === 0, ev("window.rvsimTest.cpu.regs[6]"));
     setPipe(true);
     runPipe();
-    check('with it: 10', ev('cpu.regs[6]') === 10);
+    check('with it: 10', ev("window.rvsimTest.cpu.regs[6]") === 10);
 
     assembleSrc(DATA + '    lw t0, 0(s0)\n    add t1, t0, t0\n');
     setPipe(true, { lwStall: false });
     runPipe();
-    const addr = ev('program.labels.buf');
+    const addr = ev("window.rvsimTest.program.labels.buf");
     check('no load-use stall: add is forwarded the address from ALUResultM, not the data',
-      (ev('cpu.regs[6]') >>> 0) === ((2 * addr) >>> 0), ev('cpu.regs[6]'));
+      (ev("window.rvsimTest.cpu.regs[6]") >>> 0) === ((2 * addr) >>> 0), ev("window.rvsimTest.cpu.regs[6]"));
 
     assembleSrc(DATA + '    lw t0, 0(s0)\n    sw t0, 4(s0)\n');
     setPipe(true, { fwdM: false });
     runPipe();
     check('no mem-mem copy: sw is forwarded the load\'s address from ALUResultM and stores that',
-      ev('readMem(program.labels.buf + 4, 4, true)') === ev('program.labels.buf'), ev('readMem(program.labels.buf + 4, 4, true)'));
+      ev("window.rvsimTest.readMem(window.rvsimTest.program.labels.buf + 4, 4, true)") === ev("window.rvsimTest.program.labels.buf"), ev("window.rvsimTest.readMem(window.rvsimTest.program.labels.buf + 4, 4, true)"));
 
     assembleSrc(DATA + '    beq x0, x0, t\n    addi a0, a0, 1\n    addi a0, a0, 1\nt:  addi a1, x0, 3\n');
     setPipe(true, { flush: false });
     runPipe();
-    check('no branch flush: both instructions behind a taken branch execute (a0 = 2)', ev('cpu.regs[10]') === 2, ev('cpu.regs[10]'));
+    check('no branch flush: both instructions behind a taken branch execute (a0 = 2)', ev("window.rvsimTest.cpu.regs[10]") === 2, ev("window.rvsimTest.cpu.regs[10]"));
 
     // [3c] Branch prediction.
     console.log('\n[3c] Branch prediction');
     for (const bp of [{ on: true }, { on: true, bits: 2 }, { on: true, entries: 4 }]) {
       setPipe(false);
       assembleSrc(HAZ);
-      const tr = [JSON.stringify(Array.from(ev('cpu.regs')))];
-      while (ev('cpu.pc') !== ev('program.labels.done')) { const n = ev('cpu.instructionCount'); win.executeOne(); if (ev('cpu.instructionCount') !== n) tr.push(JSON.stringify(Array.from(ev('cpu.regs')))); }
+      const tr = [JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs")))];
+      while (ev("window.rvsimTest.cpu.pc") !== ev("window.rvsimTest.program.labels.done")) { const n = ev("window.rvsimTest.cpu.instructionCount"); win.rvsimTest.executeOne(); if (ev("window.rvsimTest.cpu.instructionCount") !== n) tr.push(JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs")))); }
       setPipe(true, {}, bp);
-      ev('resetAll()');
+      ev("window.rvsimTest.resetAll()");
       let bad = null, c = 0;
-      while (!ev('pipeDone()') && c++ < 5000) {
-        ev('pipeStep()');
-        const n = ev('cpu.instructionCount');
-        if (n < tr.length && JSON.stringify(Array.from(ev('cpu.regs'))) !== tr[n] && !bad) bad = `instruction ${n}, cycle ${c}`;
+      while (!ev("window.rvsimTest.pipeDone()") && c++ < 5000) {
+        ev("window.rvsimTest.pipeStep()");
+        const n = ev("window.rvsimTest.cpu.instructionCount");
+        if (n < tr.length && JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs"))) !== tr[n] && !bad) bad = `instruction ${n}, cycle ${c}`;
       }
-      check(`${JSON.stringify(bp)}: every retirement matches the functional model`, !bad && ev('pipeline.regs.exited'), bad);
+      check(`${JSON.stringify(bp)}: every retirement matches the functional model`, !bad && ev("window.rvsimTest.pipeline.regs.exited"), bad);
     }
     for (const f of ['HelloWorld.asm', 'DIP_to_LED.asm', 'Circle_delay_accel.asm']) {
       setPipe(false);
       assembleSrc(fs.readFileSync(path.resolve(__dirname, '../examples/asm', f), 'utf8'));
-      const tr = [JSON.stringify(Array.from(ev('cpu.regs')))];
-      for (let i = 0; i < 1500; i++) { const n = ev('cpu.instructionCount'); win.executeOne(); if (ev('cpu.instructionCount') !== n) tr.push(JSON.stringify(Array.from(ev('cpu.regs')))); }
+      const tr = [JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs")))];
+      for (let i = 0; i < 1500; i++) { const n = ev("window.rvsimTest.cpu.instructionCount"); win.rvsimTest.executeOne(); if (ev("window.rvsimTest.cpu.instructionCount") !== n) tr.push(JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs")))); }
       setPipe(true, {}, { on: true, bits: 2, entries: 4 });
-      ev('resetAll()');
+      ev("window.rvsimTest.resetAll()");
       let bad = null, c = 0;
-      while (ev('cpu.instructionCount') < tr.length - 1 && c++ < 8000) {
-        ev('pipeStep()');
-        if (JSON.stringify(Array.from(ev('cpu.regs'))) !== tr[ev('cpu.instructionCount')]) { bad = `instruction ${ev('cpu.instructionCount')}`; break; }
+      while (ev("window.rvsimTest.cpu.instructionCount") < tr.length - 1 && c++ < 8000) {
+        ev("window.rvsimTest.pipeStep()");
+        if (JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs"))) !== tr[ev("window.rvsimTest.cpu.instructionCount")]) { bad = `instruction ${ev("window.rvsimTest.cpu.instructionCount")}`; break; }
       }
       check(`${f}, 2-bit, 4 entries: ${tr.length - 1} retirements match`, !bad, bad);
     }
@@ -346,151 +345,141 @@ setTimeout(async () => {
     const LOOP = DATA + '    li t0, 10\nloop: addi t0, t0, -1\n    bnez t0, loop\n    addi a0, x0, 1\n';
     assembleSrc(LOOP);
     setPipe(true);
-    check('no prediction: nine taken branches cost two cycles each (24 + 4 + 18)', runPipe() === 46, ev('cpu.totalCycles'));
+    check('no prediction: nine taken branches cost two cycles each (24 + 4 + 18)', runPipe() === 46, ev("window.rvsimTest.cpu.totalCycles"));
     setPipe(true, {}, { on: true });
-    check('1-bit: the first taken and the exit mispredict (24 + 4 + 4)', runPipe() === 32 && ev('pipeline.regs.mispredicts') === 2,
-      ev('cpu.totalCycles') + ' cycles, ' + ev('pipeline.regs.mispredicts') + ' mispredicts');
-    check('and the loop gives the right answer', ev('cpu.regs[5]') === 0 && ev('cpu.regs[10]') === 1);
+    check('1-bit: the first taken and the exit mispredict (24 + 4 + 4)', runPipe() === 32 && ev("window.rvsimTest.pipeline.regs.mispredicts") === 2,
+      ev("window.rvsimTest.cpu.totalCycles") + ' cycles, ' + ev("window.rvsimTest.pipeline.regs.mispredicts") + ' mispredicts');
+    check('and the loop gives the right answer', ev("window.rvsimTest.cpu.regs[5]") === 0 && ev("window.rvsimTest.cpu.regs[10]") === 1);
     setPipe(true, {}, { on: true, bits: 2 });
-    check('2-bit from 00: two to warm up, one at the exit (24 + 4 + 6)', runPipe() === 34 && ev('pipeline.regs.mispredicts') === 3,
-      ev('cpu.totalCycles') + ' cycles, ' + ev('pipeline.regs.mispredicts') + ' mispredicts');
+    check('2-bit from 00: two to warm up, one at the exit (24 + 4 + 6)', runPipe() === 34 && ev("window.rvsimTest.pipeline.regs.mispredicts") === 3,
+      ev("window.rvsimTest.cpu.totalCycles") + ' cycles, ' + ev("window.rvsimTest.pipeline.regs.mispredicts") + ' mispredicts');
 
     // An inner loop entered twice: 1-bit pays at every exit and re-entry, 2-bit only at exits.
     const NEST = DATA + '    li s1, 2\nouter: li t0, 4\ninner: addi t0, t0, -1\n    bnez t0, inner\n    addi s1, s1, -1\n    bnez s1, outer\n';
     assembleSrc(NEST);
     setPipe(true, {}, { on: true }); runPipe();
-    const m1 = ev('pipeline.regs.mispredicts');
+    const m1 = ev("window.rvsimTest.pipeline.regs.mispredicts");
     setPipe(true, {}, { on: true, bits: 2 }); runPipe();
-    const m2 = ev('pipeline.regs.mispredicts');
+    const m2 = ev("window.rvsimTest.pipeline.regs.mispredicts");
     check('a nested loop: 1-bit mispredicts 6 times, 2-bit 5, saving the inner re-entry', m1 === 6 && m2 === 5, m1 + ' vs ' + m2);
 
     assembleSrc(DATA + '    li t0, 3\nl:  addi t0, t0, -1\n    beqz t0, e\n    j l\ne:  addi a0, x0, 1\n');
     setPipe(true, {}, { on: true }); runPipe();
-    check('a j backwards is learnt: it mispredicts once, then is free', ev('cpu.regs[10]') === 1 && ev('pipeline.regs.mispredicts') === 2,
-      ev('pipeline.regs.mispredicts'));
+    check('a j backwards is learnt: it mispredicts once, then is free', ev("window.rvsimTest.cpu.regs[10]") === 1 && ev("window.rvsimTest.pipeline.regs.mispredicts") === 2,
+      ev("window.rvsimTest.pipeline.regs.mispredicts"));
 
     assembleSrc(DATA + '    jal ra, f\n    jal ra, f\n    j e\nf:  ret\ne:  addi a0, x0, 1\n');
     setPipe(true, {}, { on: true }); runPipe();
     const seen = [];
-    ev('resetAll()');
-    while (!ev('pipeDone()')) { const sg = JSON.parse(ev('JSON.stringify(pipeEvaluate())')); if (sg.btaMiss) seen.push(sg.pcNextE); ev('pipeStep()'); }
-    check('a ret back to a different caller is a BTA misprediction', seen.length >= 1 && ev('cpu.regs[10]') === 1, JSON.stringify(seen));
+    ev("window.rvsimTest.resetAll()");
+    while (!ev("window.rvsimTest.pipeDone()")) { const sg = JSON.parse(ev("JSON.stringify(window.rvsimTest.pipeEvaluate())")); if (sg.btaMiss) seen.push(sg.pcNextE); ev("window.rvsimTest.pipeStep()"); }
+    check('a ret back to a different caller is a BTA misprediction', seen.length >= 1 && ev("window.rvsimTest.cpu.regs[10]") === 1, JSON.stringify(seen));
 
     // Four entries, and a loop body five words long: the branch shares its
     // entry with the loop's first instruction, and they overwrite each other.
     const ALIAS = DATA + '    li t0, 5\nl:  addi t0, t0, -1\n    nop\n    nop\n    nop\n    bnez t0, l\n    addi a0, x0, 1\n';
     assembleSrc(ALIAS);
     setPipe(true, {}, { on: true, entries: 16 }); runPipe();
-    const m16 = ev('pipeline.regs.mispredicts');
+    const m16 = ev("window.rvsimTest.pipeline.regs.mispredicts");
     setPipe(true, {}, { on: true, entries: 4 }); runPipe();
-    const m4 = ev('pipeline.regs.mispredicts');
+    const m4 = ev("window.rvsimTest.pipeline.regs.mispredicts");
     check('16 entries: the loop mispredicts only on entry and exit', m16 === 2, m16);
     check('4 entries, untagged: the branch and the addi sharing its entry ping-pong, twice an iteration',
-      m4 > 2 * 3 && ev('cpu.regs[10]') === 1 && ev('cpu.regs[5]') === 0, m4);
+      m4 > 2 * 3 && ev("window.rvsimTest.cpu.regs[10]") === 1 && ev("window.rvsimTest.cpu.regs[5]") === 0, m4);
 
     assembleSrc(LOOP);
     setPipe(true, {}, { on: true });
-    ev('resetAll()');
-    for (let i = 0; i < 12; i++) win.stepOnce();
-    const bht12 = ev('JSON.stringify([Array.from(pipeline.regs.bht.pr), Array.from(pipeline.regs.bht.bta), pipeline.regs.mispredicts])');
-    for (let i = 0; i < 8; i++) win.stepOnce();
-    for (let i = 0; i < 8; i++) win.stepBack();
+    ev("window.rvsimTest.resetAll()");
+    for (let i = 0; i < 12; i++) win.rvsimTest.stepOnce();
+    const bht12 = ev("JSON.stringify([Array.from(window.rvsimTest.pipeline.regs.bht.pr), Array.from(window.rvsimTest.pipeline.regs.bht.bta), window.rvsimTest.pipeline.regs.mispredicts])");
+    for (let i = 0; i < 8; i++) win.rvsimTest.stepOnce();
+    for (let i = 0; i < 8; i++) win.rvsimTest.stepBack();
     check('Back restores the BHT and the mispredict count',
-      ev('JSON.stringify([Array.from(pipeline.regs.bht.pr), Array.from(pipeline.regs.bht.bta), pipeline.regs.mispredicts])') === bht12);
+      ev("JSON.stringify([Array.from(window.rvsimTest.pipeline.regs.bht.pr), Array.from(window.rvsimTest.pipeline.regs.bht.bta), window.rvsimTest.pipeline.regs.mispredicts])") === bht12);
     check('the stats bar counts mispredicts', /Mispredicts: \d+/.test(doc.getElementById('statsBar').textContent));
-    if (!doc.body.classList.contains('dp-open')) win.toggleDpDock();
-    ev('dpOnModeChange()');
+    if (!doc.body.classList.contains('dp-open')) win.rvsimTest.toggleDpDock();
+    ev("window.rvsimTest.dpOnModeChange()");
     check('with prediction on, the strip shows the drawing with the Branch Predictor',
-      doc.body.classList.contains('dp-bp') && ev('dpSvg().id') === 'dpPipeBpSvg' && !doc.body.classList.contains('dp-view-timeline'));
-    ev('resetAll()');
+      doc.body.classList.contains('dp-bp') && ev("window.rvsimTest.dpSvg().id") === 'dpPipeBpSvg' && !doc.body.classList.contains('dp-view-timeline'));
+    ev("window.rvsimTest.resetAll()");
     let sawMiss = false, sawTable = false;
     for (let i = 0; i < 12; i++) {
-      win.stepOnce();
-      if (ev('dpSvg().querySelector(\'[data-e="bp"]\').classList.contains("dp-glow-ctrl")')) sawMiss = true;
+      win.rvsimTest.stepOnce();
+      if (ev("window.rvsimTest.dpSvg().querySelector('[data-e=\"bp\"]').classList.contains(\"dp-glow-ctrl\")")) sawMiss = true;
       if (doc.querySelectorAll('#dpEnc .pdp-bht tbody tr').length === 16) sawTable = true;
     }
     check('a misprediction lights the predictor, and the side column lists the BHT', sawMiss && sawTable);
     check('the Fetch and Execute entries are marked in it', doc.querySelectorAll('#dpEnc .pdp-bht .dp-ctl-on').length >= 1);
-    win.dpToggleView();
+    win.rvsimTest.dpToggleView();
     check('and the timeline marks the mispredicted instruction', doc.querySelectorAll('#dpTimeline .pdp-tl-miss').length >= 1);
-    win.dpToggleView();
+    win.rvsimTest.dpToggleView();
     setPipe(true);
-    ev('dpOnModeChange()');
-    check('prediction off: the drawing without it is back', !doc.body.classList.contains('dp-bp') && ev('dpSvg().id') === 'dpPipeSvg');
+    ev("window.rvsimTest.dpOnModeChange()");
+    check('prediction off: the drawing without it is back', !doc.body.classList.contains('dp-bp') && ev("window.rvsimTest.dpSvg().id") === 'dpPipeSvg');
 
     // [4] Step, Back and Run.
     console.log('\n[4] Step is one clock cycle; Back and Run work cycle by cycle');
     setPipe(true);
     assembleSrc(HAZ);
-    ev('resetAll()');
-    const fresh = ev('JSON.stringify({r: Array.from(cpu.regs), pc: cpu.pc, c: cpu.totalCycles, i: cpu.instructionCount})');
+    ev("window.rvsimTest.resetAll()");
+    const fresh = ev("JSON.stringify({r: Array.from(window.rvsimTest.cpu.regs), pc: window.rvsimTest.cpu.pc, c: window.rvsimTest.cpu.totalCycles, i: window.rvsimTest.cpu.instructionCount})");
     const states = [];
     for (let i = 0; i < 40; i++) {
-      win.stepOnce();
-      states.push(ev('JSON.stringify({r: Array.from(cpu.regs), pc: cpu.pc, c: cpu.totalCycles, i: cpu.instructionCount, m: readMem(program.labels.buf + 12, 4, true), D: pipeline.regs.D && pipeline.regs.D.seq, W: pipeline.regs.W && pipeline.regs.W.seq})'));
+      win.rvsimTest.stepOnce();
+      states.push(ev("JSON.stringify({r: Array.from(window.rvsimTest.cpu.regs), pc: window.rvsimTest.cpu.pc, c: window.rvsimTest.cpu.totalCycles, i: window.rvsimTest.cpu.instructionCount, m: window.rvsimTest.readMem(window.rvsimTest.program.labels.buf + 12, 4, true), D: window.rvsimTest.pipeline.regs.D && window.rvsimTest.pipeline.regs.D.seq, W: window.rvsimTest.pipeline.regs.W && window.rvsimTest.pipeline.regs.W.seq})"));
     }
-    check('each Step is one cycle', ev('cpu.totalCycles') === 40);
+    check('each Step is one cycle', ev("window.rvsimTest.cpu.totalCycles") === 40);
     check('Statement Stepping does not change that', (() => {
-      ev('run.statementStepping = true'); const c0 = ev('cpu.totalCycles'); win.stepOnce(); const c1 = ev('cpu.totalCycles');
-      ev('run.statementStepping = false'); win.stepBack(); return c1 === c0 + 1;
+      ev("window.rvsimTest.run.statementStepping = true"); const c0 = ev("window.rvsimTest.cpu.totalCycles"); win.rvsimTest.stepOnce(); const c1 = ev("window.rvsimTest.cpu.totalCycles");
+      ev("window.rvsimTest.run.statementStepping = false"); win.rvsimTest.stepBack(); return c1 === c0 + 1;
     })());
-    for (let i = 0; i < 20; i++) win.stepBack();
+    for (let i = 0; i < 20; i++) win.rvsimTest.stepBack();
     check('Back 20 returns to exactly the state 20 cycles in',
-      ev('JSON.stringify({r: Array.from(cpu.regs), pc: cpu.pc, c: cpu.totalCycles, i: cpu.instructionCount, m: readMem(program.labels.buf + 12, 4, true), D: pipeline.regs.D && pipeline.regs.D.seq, W: pipeline.regs.W && pipeline.regs.W.seq})') === states[19]);
-    for (let i = 0; i < 20; i++) win.stepOnce();
+      ev("JSON.stringify({r: Array.from(window.rvsimTest.cpu.regs), pc: window.rvsimTest.cpu.pc, c: window.rvsimTest.cpu.totalCycles, i: window.rvsimTest.cpu.instructionCount, m: window.rvsimTest.readMem(window.rvsimTest.program.labels.buf + 12, 4, true), D: window.rvsimTest.pipeline.regs.D && window.rvsimTest.pipeline.regs.D.seq, W: window.rvsimTest.pipeline.regs.W && window.rvsimTest.pipeline.regs.W.seq})") === states[19]);
+    for (let i = 0; i < 20; i++) win.rvsimTest.stepOnce();
     check('and stepping forward again repeats the same 20 cycles',
-      ev('JSON.stringify({r: Array.from(cpu.regs), pc: cpu.pc, c: cpu.totalCycles, i: cpu.instructionCount, m: readMem(program.labels.buf + 12, 4, true), D: pipeline.regs.D && pipeline.regs.D.seq, W: pipeline.regs.W && pipeline.regs.W.seq})') === states[39]);
-    for (let i = 0; i < 40; i++) win.stepBack();
+      ev("JSON.stringify({r: Array.from(window.rvsimTest.cpu.regs), pc: window.rvsimTest.cpu.pc, c: window.rvsimTest.cpu.totalCycles, i: window.rvsimTest.cpu.instructionCount, m: window.rvsimTest.readMem(window.rvsimTest.program.labels.buf + 12, 4, true), D: window.rvsimTest.pipeline.regs.D && window.rvsimTest.pipeline.regs.D.seq, W: window.rvsimTest.pipeline.regs.W && window.rvsimTest.pipeline.regs.W.seq})") === states[39]);
+    for (let i = 0; i < 40; i++) win.rvsimTest.stepBack();
     check('Back to the start restores reset state',
-      ev('JSON.stringify({r: Array.from(cpu.regs), pc: cpu.pc, c: cpu.totalCycles, i: cpu.instructionCount})') === fresh);
+      ev("JSON.stringify({r: Array.from(window.rvsimTest.cpu.regs), pc: window.rvsimTest.cpu.pc, c: window.rvsimTest.cpu.totalCycles, i: window.rvsimTest.cpu.instructionCount})") === fresh);
 
-    ev('resetAll()');
-    win.runProgram();
-    for (let i = 0; i < 100 && ev('run.running'); i++) await sleep(20);
-    check('Run finishes the program', ev('run.finished') === true);
-    check('with the same registers as stepping', JSON.stringify(Array.from(ev('cpu.regs'))) === JSON.stringify(fRegs));
+    ev("window.rvsimTest.resetAll()");
+    win.rvsimTest.runProgram();
+    for (let i = 0; i < 100 && ev("window.rvsimTest.run.running"); i++) await sleep(20);
+    check('Run finishes the program', ev("window.rvsimTest.run.finished") === true);
+    check('with the same registers as stepping', JSON.stringify(Array.from(ev("window.rvsimTest.cpu.regs"))) === JSON.stringify(fRegs));
     check('and the stats bar shows CPI', /CPI: \d+\.\d\d/.test(doc.getElementById('statsBar').textContent),
       doc.getElementById('statsBar').textContent);
 
-    const overLine = win.editor.value.split('\n').findIndex(l => /^over:/.test(l)) + 2;   // jal ra, func
-    ev('resetAll()');
-    ev(`run.breakpoints = new Set([${overLine}])`);
-    win.runProgram();
-    for (let i = 0; i < 100 && ev('run.running'); i++) await sleep(20);
+    const overLine = win.rvsimTest.editor.value.split('\n').findIndex(l => /^over:/.test(l)) + 2;   // jal ra, func
+    ev("window.rvsimTest.resetAll()");
+    ev("window.rvsimTest.run.breakpoints = new Set([" + (overLine) + "])");
+    win.rvsimTest.runProgram();
+    for (let i = 0; i < 100 && ev("window.rvsimTest.run.running"); i++) await sleep(20);
     check('a breakpoint stops the run with its instruction in Execute',
-      !ev('run.finished') && ev('sourceLineForPc(pipeline.regs.E.pc)') === overLine, ev('pipeline.regs.E && sourceLineForPc(pipeline.regs.E.pc)'));
-    ev('run.breakpoints = new Set()');
+      !ev("window.rvsimTest.run.finished") && ev("window.rvsimTest.sourceLineForPc(window.rvsimTest.pipeline.regs.E.pc)") === overLine, ev("window.rvsimTest.pipeline.regs.E && window.rvsimTest.sourceLineForPc(window.rvsimTest.pipeline.regs.E.pc)"));
+    ev("window.rvsimTest.run.breakpoints = new Set()");
 
-    ev('resetAll()');
-    while (!ev('run.finished') && ev('cpu.totalCycles') < 5000) win.stepOnce();
-    check('stepping to the end marks the program finished', ev('run.finished') === true && ev('pipeline.regs.exited') === true);
+    ev("window.rvsimTest.resetAll()");
+    while (!ev("window.rvsimTest.run.finished") && ev("window.rvsimTest.cpu.totalCycles") < 5000) win.rvsimTest.stepOnce();
+    check('stepping to the end marks the program finished', ev("window.rvsimTest.run.finished") === true && ev("window.rvsimTest.pipeline.regs.exited") === true);
     check('Step is then disabled', doc.getElementById('btnStep').disabled === true);
-    win.stepBack();
-    check('Back from the end un-finishes it', ev('run.finished') === false && !doc.getElementById('btnStep').disabled);
+    win.rvsimTest.stepBack();
+    check('Back from the end un-finishes it', ev("window.rvsimTest.run.finished") === false && !doc.getElementById('btnStep').disabled);
 
     // [5] The diagram and the timeline.
     console.log('\n[5] The pipelined diagram and the timeline');
     for (const [v, id] of [['full', 'dpPipeSvg'], ['bp', 'dpPipeBpSvg']]) {
-      const missing = ev(`(() => {
-        const svg = document.getElementById('${id}'), t = PDP_DRAW.${v}, bad = [];
-        for (const [n, r] of Object.entries(t.routes)) r.segs.forEach(i => { if (!svg.querySelector('[data-e="' + i + '"]')) bad.push(n + ':' + i); });
-        for (const [n, m] of Object.entries(t.muxes)) if (!svg.querySelector('[data-e="' + m.e + '"]')) bad.push(n);
-        for (const [n, i] of Object.entries(t.blocks)) if (!svg.querySelector('[data-e="' + i + '"]')) bad.push(n);
-        return bad;
-      })()`);
+      const missing = ev("(() => {\n        const svg = document.getElementById('" + (id) + "'), t = window.rvsimTest.PDP_DRAW." + (v) + ", bad = [];\n        for (const [n, r] of Object.entries(t.routes)) r.segs.forEach(i => { if (!svg.querySelector('[data-e=\"' + i + '\"]')) bad.push(n + ':' + i); });\n        for (const [n, m] of Object.entries(t.muxes)) if (!svg.querySelector('[data-e=\"' + m.e + '\"]')) bad.push(n);\n        for (const [n, i] of Object.entries(t.blocks)) if (!svg.querySelector('[data-e=\"' + i + '\"]')) bad.push(n);\n        return bad;\n      })()");
       check(`${v}: every route piece, mux and block is in its drawing`, missing.length === 0, missing.slice(0, 5).join(', '));
     }
     for (const bp of [{}, { on: true }, { on: true, bits: 2, entries: 4 }]) {
       setPipe(true, {}, bp);
       assembleSrc(HAZ);
-      ev('resetAll(); window.__u = []');
-      for (let c = 0; c < 160 && !ev('pipeDone()'); c++) {
-        ev(`(() => { const m = pdpEvaluate();
-          pdpRoutes(m).forEach(([n]) => { if (!pdpTable().routes[n]) window.__u.push(n); });
-          pdpHazardRoutes(m).forEach(([n]) => { if (!pdpTable().routes[n]) window.__u.push(n); });
-          pdpMuxes(m).forEach(([n, sel]) => { const mx = pdpTable().muxes[n]; if (!mx || !mx.ins[sel]) window.__u.push(n + '/' + sel); });
-        })()`);
-        ev('pipeStep()');
+      ev("window.rvsimTest.resetAll(); window.__u = []");
+      for (let c = 0; c < 160 && !ev("window.rvsimTest.pipeDone()"); c++) {
+        ev("(() => { const m = window.rvsimTest.pdpEvaluate();\n          window.rvsimTest.pdpRoutes(m).forEach(([n]) => { if (!window.rvsimTest.pdpTable().routes[n]) window.__u.push(n); });\n          window.rvsimTest.pdpHazardRoutes(m).forEach(([n]) => { if (!window.rvsimTest.pdpTable().routes[n]) window.__u.push(n); });\n          window.rvsimTest.pdpMuxes(m).forEach(([n, sel]) => { const mx = window.rvsimTest.pdpTable().muxes[n]; if (!mx || !mx.ins[sel]) window.__u.push(n + '/' + sel); });\n        })()");
+        ev("window.rvsimTest.pipeStep()");
       }
       const unknown = ev('window.__u');
       check(`${JSON.stringify(bp)}: every route, mux and input the renderer asks for exists`, unknown.length === 0, unknown.slice(0, 6).join(', '));
@@ -498,46 +487,46 @@ setTimeout(async () => {
     setPipe(true);
 
     // A program the diagram cannot draw still runs; the diagram is simply off.
-    if (!doc.body.classList.contains('dp-open')) win.toggleDpDock();
-    win.updateToolbarButtonStates();
+    if (!doc.body.classList.contains('dp-open')) win.rvsimTest.toggleDpDock();
+    win.rvsimTest.updateToolbarButtonStates();
     const viz = doc.getElementById('btnViz');
     check('HAZ uses FP and atomics: the Datapath button is disabled, and says where',
       viz.disabled && /line \d+/.test(viz.title) && /fcvt|amoadd|mul|lb|lh|sb|sh|ecall/.test(viz.title), viz.title);
     check('and the strip is off', !doc.body.classList.contains('dp-open'));
 
-    ev('dpOnModeChange()');
+    ev("window.rvsimTest.dpOnModeChange()");
     assembleSrc(DATA + '    lw t0, 0(s0)\n    add t1, t0, t0\n    beq x0, x0, t\n    addi a0, x0, 1\nt:  addi a1, x0, 3\n');
-    win.updateToolbarButtonStates();
+    win.rvsimTest.updateToolbarButtonStates();
     check('a program it can draw brings the strip back, as it was asked for', doc.body.classList.contains('dp-open') &&
       !viz.disabled && viz.classList.contains('viz-on'));
-    check('the strip shows the pipelined drawing', doc.body.classList.contains('dp-pipe') && ev('dpSvg().id') === 'dpPipeSvg');
-    const lit = () => ev('dpSvg().querySelectorAll(".pl-lit").length');
+    check('the strip shows the pipelined drawing', doc.body.classList.contains('dp-pipe') && ev("window.rvsimTest.dpSvg().id") === 'dpPipeSvg');
+    const lit = () => ev("window.rvsimTest.dpSvg().querySelectorAll(\".pl-lit\").length");
     check('cycle 1 is drawn whole before anything is pressed', lit() > 5 &&
-      ev('dpOverlayEl().querySelectorAll(".pdp-stage-label").length') === 5);
+      ev("window.rvsimTest.dpOverlayEl().querySelectorAll(\".pdp-stage-label\").length") === 5);
     check('each stage has its instruction above it, a bubble where there is none',
-      /lui|auipc|addi/.test(ev('dpOverlayEl().querySelector(".pdp-stage-label").textContent')) &&
+      /lui|auipc|addi/.test(ev("window.rvsimTest.dpOverlayEl().querySelector(\".pdp-stage-label\").textContent")) &&
       doc.querySelectorAll('#dpPipeSvg .pdp-bubble').length === 4);
     check('the encodings column lists all five stages, oldest first',
       doc.querySelectorAll('#dpEnc .pdp-enc-row').length === 5 &&
       doc.querySelector('#dpEnc .pdp-enc-head b').textContent === 'W');
-    win.dpNext();
-    check('▶ clocks exactly one cycle', ev('cpu.totalCycles') === 1);
-    win.dpNext(); win.dpNext();
+    win.rvsimTest.dpNext();
+    check('▶ clocks exactly one cycle', ev("window.rvsimTest.cpu.totalCycles") === 1);
+    win.rvsimTest.dpNext(); win.rvsimTest.dpNext();
     check('and the new cycle is drawn at once, with no phases to step through, and no second cycle count in the header',
       lit() > 20 && doc.getElementById('dpPhase').textContent === '' &&
       doc.getElementById('dpInstr').textContent === '');
-    win.dpNext();
+    win.rvsimTest.dpNext();
     check('the load-use stall is explained as soon as the cycle is shown', /lwStall/.test(doc.getElementById('dpCaption').textContent),
       doc.getElementById('dpCaption').textContent.slice(0, 200));
-    check('and the stall lines are lit', ev('dpSvg().querySelectorAll(".pl-lit[data-pl=H]").length') > 0);
-    win.dpPrev();
-    check('◀ goes back one cycle', ev('cpu.totalCycles') === 3);
-    win.dpPlay();
+    check('and the stall lines are lit', ev("window.rvsimTest.dpSvg().querySelectorAll(\".pl-lit[data-pl=H]\").length") > 0);
+    win.rvsimTest.dpPrev();
+    check('◀ goes back one cycle', ev("window.rvsimTest.cpu.totalCycles") === 3);
+    win.rvsimTest.dpPlay();
     await sleep(2100);
-    const played = ev('cpu.totalCycles');
-    win.dpPlay();
+    const played = ev("window.rvsimTest.cpu.totalCycles");
+    win.rvsimTest.dpPlay();
     await sleep(1000);
-    check('▶▶ keeps clocking until pressed again', played >= 5 && ev('cpu.totalCycles') === played, played + ' then ' + ev('cpu.totalCycles'));
+    check('▶▶ keeps clocking until pressed again', played >= 5 && ev("window.rvsimTest.cpu.totalCycles") === played, played + ' then ' + ev("window.rvsimTest.cpu.totalCycles"));
 
     check('the strip header shows the pipeline controls: settings and a Diagram/Timeline switch',
       !!doc.getElementById('dpPipeCfgBtn') && doc.getElementById('dpViewDiagram').classList.contains('active'));
@@ -545,28 +534,28 @@ setTimeout(async () => {
     check('⚙ opens Settings on the JS Simulation tab, where the pipeline\'s switches are',
       doc.getElementById('settingsOverlay').classList.contains('open') &&
       doc.getElementById('settingsContent-simulator').classList.contains('active'));
-    win.closeSettingsModal();
-    win.dpToggleView();
+    win.rvsimTest.closeSettingsModal();
+    win.rvsimTest.dpToggleView();
     check('Timeline highlights its half of the switch', doc.getElementById('dpViewTimeline').classList.contains('active'));
     check('rows no longer in the pipeline are dimmed, the ones in it are not',
       doc.querySelectorAll('#dpTimeline tr.pdp-tl-gone').length >= 1 &&
       doc.querySelectorAll('#dpTimeline tbody tr:not(.pdp-tl-gone)').length >= 1 &&
       doc.querySelectorAll('#dpTimeline tbody tr:not(.pdp-tl-gone)').length <= 5);
     check('Timeline replaces the diagram', doc.body.classList.contains('dp-view-timeline'));
-    const cyc0 = ev('cpu.totalCycles');
-    win.dpNext();
-    check('in the timeline ▶ clocks a cycle', ev('cpu.totalCycles') === cyc0 + 1);
+    const cyc0 = ev("window.rvsimTest.cpu.totalCycles");
+    win.rvsimTest.dpNext();
+    check('in the timeline ▶ clocks a cycle', ev("window.rvsimTest.cpu.totalCycles") === cyc0 + 1);
     const rows = doc.querySelectorAll('#dpTimeline tbody tr').length;
     check('one row per instruction seen', rows >= 5, String(rows));
     check('the stalled cycle is marked', doc.querySelectorAll('#dpTimeline .pdp-tl-stall').length >= 2);
-    win.dpPrev();
-    check('and ◀ steps back a cycle', ev('cpu.totalCycles') === cyc0);
+    win.rvsimTest.dpPrev();
+    check('and ◀ steps back a cycle', ev("window.rvsimTest.cpu.totalCycles") === cyc0);
     const liveTh = doc.querySelector('#dpTimeline th.pdp-tl-live');
     check('the live column is headed "next", so the numbered cycles match the log',
       liveTh && liveTh.textContent === 'next' &&
-      Number(liveTh.previousElementSibling.textContent) === ev('cpu.totalCycles'),
+      Number(liveTh.previousElementSibling.textContent) === ev("window.rvsimTest.cpu.totalCycles"),
       liveTh && liveTh.previousElementSibling.textContent);
-    for (let i = 0; i < 8; i++) win.dpNext();
+    for (let i = 0; i < 8; i++) win.rvsimTest.dpNext();
     const tlRows = () => Array.from(doc.querySelectorAll('#dpTimeline tbody tr'));
     const bubCells = tr => Array.from(tr.querySelectorAll('.pdp-tl-bub')).map(td => td.textContent).join('');
     const nopRow = tlRows().find(tr => tr.firstElementChild.textContent === 'bubble (nop)');
@@ -577,8 +566,8 @@ setTimeout(async () => {
       quashed.length === 2 && bubCells(quashed[0]) === 'EMW' && bubCells(quashed[1]) === 'DEMW' &&
       /addi x10/.test(quashed[0].firstElementChild.textContent),
       quashed.map(tr => tr.firstElementChild.textContent + ':' + bubCells(tr)).join(' | '));
-    for (let i = 0; i < 8; i++) win.dpPrev();
-    win.dpToggleView();
+    for (let i = 0; i < 8; i++) win.rvsimTest.dpPrev();
+    win.rvsimTest.dpToggleView();
 
 
     const marks = ev('Array.from(document.querySelectorAll(".cm-pipe-stage")).map(e => e.textContent)');
@@ -587,55 +576,55 @@ setTimeout(async () => {
 
     // On a phone the step controls float.
     win.innerWidth = 700;
-    ev('applyPanelDock(); updateDatapathPanelAvailability()');
-    win.toggleVisualisation();
+    ev("window.rvsimTest.applyPanelDock(); window.rvsimTest.updateDatapathPanelAvailability()");
+    win.rvsimTest.toggleVisualisation();
     const bar = doc.getElementById('floatSteps');
     const barBtns = () => Array.from(bar.querySelectorAll('button'));
     check('phone, datapath tab: ◀ ▶ ▶▶ float, and the strip header drops its own',
-      ev('mobileTab') === 'datapath' && !bar.hidden && bar.dataset.mode === 'dp' &&
+      ev("window.rvsimTest.mobileTab") === 'datapath' && !bar.hidden && bar.dataset.mode === 'dp' &&
       doc.body.classList.contains('float-dp') && barBtns().every(b => !b.hidden),
-      `${ev('mobileTab')} hidden=${bar.hidden} mode=${bar.dataset.mode}`);
-    ev('setPageMode({ dpOpen: false })');
-    ev('updateFloatSteps()');
+      `${ev("window.rvsimTest.mobileTab")} hidden=${bar.hidden} mode=${bar.dataset.mode}`);
+    ev("window.rvsimTest.setPageMode({ dpOpen: false })");
+    ev("window.rvsimTest.updateFloatSteps()");
     check('it does not depend on the desktop strip having been opened', !bar.hidden && doc.body.classList.contains('float-dp'));
     const findBtn = doc.getElementById('mobileFindBtn');
-    ev("setPanelVisible('registers', true); setMobileTab('registers')");
+    ev("window.rvsimTest.setPanelVisible('registers', true); window.rvsimTest.setMobileTab('registers')");
     const regsFind = !findBtn.hidden;
-    ev("setPanelVisible('peripherals', true); setMobileTab('peripherals')");
+    ev("window.rvsimTest.setPanelVisible('peripherals', true); window.rvsimTest.setMobileTab('peripherals')");
     check('the tab strip\'s 🔍 filters the tabs that have rows, and is gone from the others', regsFind && findBtn.hidden);
-    ev("setMobileTab('datapath')");
-    const cyc1 = ev('cpu.totalCycles');
+    ev("window.rvsimTest.setMobileTab('datapath')");
+    const cyc1 = ev("window.rvsimTest.cpu.totalCycles");
     barBtns()[1].click();
-    check('the floating ▶ clocks one cycle', ev('cpu.totalCycles') === cyc1 + 1);
+    check('the floating ▶ clocks one cycle', ev("window.rvsimTest.cpu.totalCycles") === cyc1 + 1);
     barBtns()[0].click();
-    check('and ◀ goes back one', ev('cpu.totalCycles') === cyc1);
-    win.dpSetView('timeline');
+    check('and ◀ goes back one', ev("window.rvsimTest.cpu.totalCycles") === cyc1);
+    win.rvsimTest.dpSetView('timeline');
     const phoneRows = Array.from(doc.querySelectorAll('#dpTimeline tbody tr'));
     const firstCells = phoneRows.map(tr => Array.from(tr.children).slice(1).findIndex(td => td.textContent));
     check('phone timeline: only what is in flight, from the cycle the oldest entered, without addresses',
       phoneRows.length >= 1 && phoneRows.length <= 6 && !doc.querySelector('#dpTimeline .pdp-tl-gone') &&
       !doc.querySelector('#dpTimeline .pdp-tl-addr') && Math.min(...firstCells) === 0,
       phoneRows.map(tr => tr.firstElementChild.textContent).join(' | '));
-    win.dpSetView('diagram');
-    ev("setMobileTab('registers')");
+    win.rvsimTest.dpSetView('diagram');
+    ev("window.rvsimTest.setMobileTab('registers')");
     check('another tab with the toolbar in view: no floating bar, header controls back',
       bar.hidden && !doc.body.classList.contains('float-dp'));
-    ev('setToolbarOutOfView(true)');
+    ev("window.rvsimTest.setToolbarOutOfView(true)");
     check('toolbar Step scrolled away while pipelined: the strip\'s cycle controls float',
       !bar.hidden && bar.dataset.mode === 'dp');
-    ev('pipeSetMode(false)');
-    ev('setToolbarOutOfView(true)');
+    ev("window.rvsimTest.pipeSetMode(false)");
+    ev("window.rvsimTest.setToolbarOutOfView(true)");
     check('single-cycle, same: the toolbar\'s Back and Step, with no ▶▶',
       !bar.hidden && bar.dataset.mode === 'tb' && barBtns()[1].textContent === '⏭' && barBtns()[2].hidden,
-      `hidden=${bar.hidden} mode=${bar.dataset.mode} tab=${ev('mobileTab')} arch=${ev('pipeline.arch')} dpVis=${ev('panelDock.datapath.visible')}`);
-    const pc0 = ev('cpu.pc');
+      `hidden=${bar.hidden} mode=${bar.dataset.mode} tab=${ev("window.rvsimTest.mobileTab")} arch=${ev("window.rvsimTest.pipeline.arch")} dpVis=${ev("window.rvsimTest.panelDock.datapath.visible")}`);
+    const pc0 = ev("window.rvsimTest.cpu.pc");
     barBtns()[1].click();
-    check('and ⏭ steps an instruction', ev('cpu.pc') !== pc0 && ev('cpu.totalCycles') === 1);
-    ev('setToolbarOutOfView(false)');
+    check('and ⏭ steps an instruction', ev("window.rvsimTest.cpu.pc") !== pc0 && ev("window.rvsimTest.cpu.totalCycles") === 1);
+    ev("window.rvsimTest.setToolbarOutOfView(false)");
     win.innerWidth = 1400;
-    ev('applyPanelDock(); updateDatapathPanelAvailability(); updateFloatSteps()');
+    ev("window.rvsimTest.applyPanelDock(); window.rvsimTest.updateDatapathPanelAvailability(); window.rvsimTest.updateFloatSteps()");
     check('desktop: no floating bar', bar.hidden && !doc.body.classList.contains('float-dp'));
-    ev('pipeSetMode(true)');
+    ev("window.rvsimTest.pipeSetMode(true)");
 
     doc.querySelector('#dpPipeBpSvg [data-e="bp"]').dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
     const bpOv = doc.getElementById('bpFigOverlay');
@@ -645,81 +634,81 @@ setTimeout(async () => {
     check('and Escape closes it', !bpOv.classList.contains('open'));
 
     // Switching back is a reset; the single-cycle strip returns.
-    win.pipeSetMode(false);
+    win.rvsimTest.pipeSetMode(false);
     check('single-cycle again: reset, and the single-cycle drawing is back',
-      ev('cpu.totalCycles') === 0 && !doc.body.classList.contains('dp-pipe') && ev('dpSvg().id') === 'dpSvg');
+      ev("window.rvsimTest.cpu.totalCycles") === 0 && !doc.body.classList.contains('dp-pipe') && ev("window.rvsimTest.dpSvg().id") === 'dpSvg');
     check('with no stage marks left', doc.querySelectorAll('.cm-pipe-stage').length === 0);
     check('and the CPI readout gone', !/CPI/.test(doc.getElementById('statsBar').textContent));
 
     // [6] The three JS microarchitectures.
     console.log('\n[6] Single-cycle, multi-cycle and pipelined cycle counts');
     const THREE = '.data\nbuf: .word 5\n.text\nmain: la s0, buf\n    lw t0, 0(s0)\n    sw t0, 4(s0)\n    addi t1, t0, 1\n';
-    const cyclesAfter = n => { ev('resetAll()'); for (let i = 0; i < n; i++) win.stepOnce(); return ev('cpu.totalCycles'); };
-    ev("setJsArch('single')");
+    const cyclesAfter = n => { ev("window.rvsimTest.resetAll()"); for (let i = 0; i < n; i++) win.rvsimTest.stepOnce(); return ev("window.rvsimTest.cpu.totalCycles"); };
+    ev("window.rvsimTest.setJsArch('single')");
     assembleSrc(THREE);
-    check('single-cycle: one cycle per instruction', cyclesAfter(5) === 5 && ev('cpu.instructionCount') === 5);
-    ev("setJsArch('multi')");
-    check('multi-cycle: each category\'s count from the table (load 2, store 2)', cyclesAfter(5) === 7, String(ev('cpu.totalCycles')));
+    check('single-cycle: one cycle per instruction', cyclesAfter(5) === 5 && ev("window.rvsimTest.cpu.instructionCount") === 5);
+    ev("window.rvsimTest.setJsArch('multi')");
+    check('multi-cycle: each category\'s count from the table (load 2, store 2)', cyclesAfter(5) === 7, String(ev("window.rvsimTest.cpu.totalCycles")));
     check('with its own tag and a CPI', /Cycles: 7 multi/.test(doc.getElementById('statsBar').textContent) &&
       /CPI: 1\.40/.test(doc.getElementById('statsBar').textContent), doc.getElementById('statsBar').textContent);
-    win.updateToolbarButtonStates();
+    win.rvsimTest.updateToolbarButtonStates();
     check('multi-cycle has no drawing: the Datapath button is off and says why',
       viz.disabled && /not available in Multi-cycle/.test(viz.title) && !doc.body.classList.contains('dp-open'), viz.title);
     check('and the settings select offers all three', ev("Array.from(document.getElementById('simMicroarch').options).map(o => o.value).join()") === 'single,multi,pipe');
-    ev("setJsArch('single')");
-    win.updateToolbarButtonStates();
+    ev("window.rvsimTest.setJsArch('single')");
+    win.rvsimTest.updateToolbarButtonStates();
     check('back to single-cycle: the button returns', !viz.disabled);
 
     // [7] Statement Stepping, pipelined: a step ends when the statement's
     // last instruction has left Write-back.
     console.log('\n[7] Statement Stepping in the pipeline');
-    ev("setJsArch('pipe')");
+    ev("window.rvsimTest.setJsArch('pipe')");
     assembleSrc(THREE);
-    ev('resetAll(); run.statementStepping = true');
-    const s0buf = ev("program.labels['buf']") >>> 0;
-    win.stepOnce();
+    ev("window.rvsimTest.resetAll(); window.rvsimTest.run.statementStepping = true");
+    const s0buf = ev("window.rvsimTest.program.labels['buf']") >>> 0;
+    win.rvsimTest.stepOnce();
     check('stepping over la (two instructions): 6 cycles, s0 set, the lw after it not yet retired',
-      ev('cpu.totalCycles') === 6 && (ev('cpu.regs[8]') >>> 0) === s0buf && ev('cpu.regs[5]') === 0,
-      `cycles=${ev('cpu.totalCycles')} s0=${(ev('cpu.regs[8]') >>> 0).toString(16)} t0=${ev('cpu.regs[5]')}`);
-    win.stepOnce();
+      ev("window.rvsimTest.cpu.totalCycles") === 6 && (ev("window.rvsimTest.cpu.regs[8]") >>> 0) === s0buf && ev("window.rvsimTest.cpu.regs[5]") === 0,
+      `cycles=${ev("window.rvsimTest.cpu.totalCycles")} s0=${(ev("window.rvsimTest.cpu.regs[8]") >>> 0).toString(16)} t0=${ev("window.rvsimTest.cpu.regs[5]")}`);
+    win.rvsimTest.stepOnce();
     check('the next step retires the lw, one cycle later, and t0 holds the loaded 5',
-      ev('cpu.totalCycles') === 7 && ev('cpu.regs[5]') === 5, `cycles=${ev('cpu.totalCycles')} t0=${ev('cpu.regs[5]')}`);
-    win.stepBack();
-    check('Back undoes the whole statement step', ev('cpu.totalCycles') === 6 && ev('cpu.regs[5]') === 0);
-    win.dpNext();
-    check('the strip\'s ▶ still clocks one cycle with Statement Stepping on', ev('cpu.totalCycles') === 7);
-    ev("run.statementStepping = false; setJsArch('single')");
+      ev("window.rvsimTest.cpu.totalCycles") === 7 && ev("window.rvsimTest.cpu.regs[5]") === 5, `cycles=${ev("window.rvsimTest.cpu.totalCycles")} t0=${ev("window.rvsimTest.cpu.regs[5]")}`);
+    win.rvsimTest.stepBack();
+    check('Back undoes the whole statement step', ev("window.rvsimTest.cpu.totalCycles") === 6 && ev("window.rvsimTest.cpu.regs[5]") === 0);
+    win.rvsimTest.dpNext();
+    check('the strip\'s ▶ still clocks one cycle with Statement Stepping on', ev("window.rvsimTest.cpu.totalCycles") === 7);
+    ev("window.rvsimTest.run.statementStepping = false; window.rvsimTest.setJsArch('single')");
 
     // [8] The clock: CLK_DIV_BITS as on the board, and Run paced to it.
     console.log('\n[8] The clock, and real time');
-    const hzOf = n => { win.setClkDivBits(n); return ev('cpuHz()'); };
+    const hzOf = n => { win.rvsimTest.setClkDivBits(n); return ev("window.rvsimTest.cpuHz()"); };
     check('CLK_DIV_BITS divides 100 MHz by 2^N, so 1 is 50 MHz',
       hzOf(0) === 100e6 && hzOf(1) === 50e6 && hzOf(5) === 3125000 && Math.abs(hzOf(26) - 1.490) < 0.001);
-    win.setClkDivBits(4);
+    win.rvsimTest.setClkDivBits(4);
     const uartBox = doc.getElementById('uartCharInstr');
     check('the UART\'s character time follows the clock (540 cycles at 6.25 MHz)',
-      ev('uartGapInstr()') === 540 && uartBox.value === '540' && uartBox.disabled);
-    win.setClkDivBits(5);
-    check('and is 270 at the default divider', ev('uartGapInstr()') === 270);
+      ev("window.rvsimTest.uartGapInstr()") === 540 && uartBox.value === '540' && uartBox.disabled);
+    win.rvsimTest.setClkDivBits(5);
+    check('and is 270 at the default divider', ev("window.rvsimTest.uartGapInstr()") === 270);
     check('the stats bar shows the time those cycles take, then the cycles, then the instructions', /^\s*[\d.]+ (µs|ms|s)\s*\|\s*Cycles: \d+ \w+\s*\|\s*Instr/.test(doc.getElementById('statsBar').textContent),
       doc.getElementById('statsBar').textContent);
     assembleSrc('.text\nmain: addi t0, x0, 0\nloop: addi t0, t0, 1\n    jal x0, loop\n');
-    win.setClkDivBits(18);                       // 381 Hz
-    win.setRunPace('real');
-    ev('resetAll()');
-    win.runProgram();
+    win.rvsimTest.setClkDivBits(18);                       // 381 Hz
+    win.rvsimTest.setRunPace('real');
+    ev("window.rvsimTest.resetAll()");
+    win.rvsimTest.runProgram();
     await sleep(600);
-    const paced = ev('cpu.totalCycles');
-    win.toggleRunPause();
+    const paced = ev("window.rvsimTest.cpu.totalCycles");
+    win.rvsimTest.toggleRunPause();
     check('Real time at 381 Hz: about 229 cycles in 0.6 s', paced >= 120 && paced <= 300, String(paced));
-    win.setRunPace('max');
-    ev('resetAll()');
-    win.runProgram();
+    win.rvsimTest.setRunPace('max');
+    ev("window.rvsimTest.resetAll()");
+    win.rvsimTest.runProgram();
     await sleep(300);
-    const fast = ev('cpu.totalCycles');
-    win.toggleRunPause();
+    const fast = ev("window.rvsimTest.cpu.totalCycles");
+    win.rvsimTest.toggleRunPause();
     check('Max speed runs far past it', fast > 50000, String(fast));
-    win.setClkDivBits(5);
+    win.rvsimTest.setClkDivBits(5);
   } catch (e) {
     console.log('  ❌ threw: ' + (e.stack || e.message));
     failed++;

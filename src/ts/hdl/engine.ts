@@ -1,7 +1,8 @@
+import { hdlHost } from './host';
 
 import { HDL_CK_CYC_LINE, hdlVcdFromBytes } from './checkpoints';
 import { HDL_CYCLES_DEFAULT, hdlActivity, hdlConfig, hdlSources } from './state';
-import { log, setStatus } from '../ui/editor';
+
 import { errorMessage } from '../errors';
 /* ================================================================
    HDL SIMULATION MODE (Icarus Verilog -> WebAssembly)
@@ -84,15 +85,15 @@ export const HDL_LOG_CLASS: Record<string, string> = { err: 'error', warn: 'warn
 export function hdlLog(msg: string, cls: string) {
   const type = HDL_LOG_CLASS[cls] || '';
   String(msg).replace(/\s+$/, '').split('\n')
-    .forEach(line => log('[HDL] ' + line, type));
+    .forEach(line => hdlHost.log('[HDL] ' + line, type));
 }
 // There is no separate HDL console to wipe; mark the start of a run so a
 // fresh compile is easy to find in the scrollback.
 export function hdlClearConsole() {
-  log('[HDL] ------------------------------------------------', 'info');
+  hdlHost.log('[HDL] ------------------------------------------------', 'info');
 }
 export function hdlStatus(text: string, cls: string) {
-  setStatus('HDL: ' + text,
+  hdlHost.setStatus('HDL: ' + text,
     cls === 'err' ? 'error' : cls === 'ok' ? 'success' : '');
 }
 

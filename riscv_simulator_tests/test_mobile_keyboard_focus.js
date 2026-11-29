@@ -10,7 +10,7 @@ const dom = new JSDOM(html, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true;
+    window.__RVSIM_EXTERNAL_CM6 = true;
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -60,9 +60,9 @@ setTimeout(() => {
     win.innerWidth = 700;
     win.localStorage.clear();
 
-    try { win.initPanelDock(); console.log('[bootstrap] initPanelDock OK'); }
+    try { win.rvsimTest.initPanelDock(); console.log('[bootstrap] initPanelDock OK'); }
     catch (e) { console.log('[bootstrap] initPanelDock THREW:', e.message); }
-    try { win.applyPanelDock(); console.log('[bootstrap] applyPanelDock OK'); }
+    try { win.rvsimTest.applyPanelDock(); console.log('[bootstrap] applyPanelDock OK'); }
     catch (e) { console.log('[bootstrap] applyPanelDock THREW:', e.message); }
 
     const stack = doc.getElementById('panelStack');
@@ -75,8 +75,8 @@ setTimeout(() => {
     console.log('\n[1] Switching to Peripherals tab on mobile');
     // Mirrors the mobile chip-tap path: make the panel visible (persisted) and
     // then switch the mobile tab to it.
-    win.setPanelVisible('peripherals', true);
-    win.setMobileTab('peripherals');
+    win.rvsimTest.setPanelVisible('peripherals', true);
+    win.rvsimTest.setMobileTab('peripherals');
     const activePanels = stack.querySelectorAll('.tab-content.panel-mobile-active');
     check('Exactly one panel is mobile-active', activePanels.length === 1);
     check('Active panel is Peripherals', activePanels[0] && activePanels[0].id === 'tab-peripherals');
@@ -108,10 +108,10 @@ setTimeout(() => {
     // Deliberately switch tabs so a relayout happens, then re-focus the UART
     // input and re-run applyPanelDock — the active field must regain focus
     // with its caret position intact.
-    win.setMobileTab('registers');
+    win.rvsimTest.setMobileTab('registers');
     input.focus();
     input.setSelectionRange(2, 2);
-    win.applyPanelDock();
+    win.rvsimTest.applyPanelDock();
     check('UART input keeps focus after applyPanelDock', doc.activeElement === input);
     check('Caret position preserved after applyPanelDock', input.selectionStart === 2 && input.selectionEnd === 2);
     check('Input value preserved after applyPanelDock', input.value === 'A\\r\\n');

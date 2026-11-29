@@ -4,7 +4,7 @@
 
 | File | What it is |
 |---|---|
-| [`src/`](src/) | The simulator's source: `index.html` (the markup), `styles/*.css` (in the order of `styles/order.json`) and `ts/` (ES modules and Svelte components, entered at `ts/main.ts`). Assembling, simulating and the HDL engine run in the browser. The **DIP to LED** example (assembly and C) is built in; every other example, and C compilation, need the page served over `http://`. |
+| [`src/`](src/) | The simulator's source: `index.html` (the HTML shell), `styles/*.css` (in the order of `styles/order.json`) and `ts/` (ES modules and Svelte components, entered at `ts/main.ts`). Assembling, simulating and the HDL engine run in the browser. The **DIP to LED** example (assembly and C) is built in; every other example, and C compilation, need the page served over `http://`. |
 | [`tools/page.js`](tools/page.js), [`tools/bundle.js`](tools/bundle.js), [`tools/build.js`](tools/build.js) | The build: `npm run build` writes `dist/` (`index.html`, a minified `app.js` and `app.css`). `dist/` is not committed; the Pages workflow and the desktop app build it. |
 | [`examples/`](examples/) | All other examples: `asm/*.asm`, `c/*.c`, fetched when selected. `examples/hdl/` holds `Wrapper.v` and `RV_reference.v`, a prebuilt gate-level netlist of a reference core. |
 | [`examples/index.txt`](examples/index.txt) | The Example menu: one markdown-style table row per example, giving its key, language, label, file, the `IROM`/`DMEM` depth bits it needs, and a description. Adding a row and a file adds an example; the HTML is not edited. The file is `.txt` so static site generators serve it verbatim rather than render it. |
@@ -26,19 +26,30 @@ The scripts in `src/ts/` are ES modules in folders by layer:
 - `isa/`, `asm/`: the instruction set, operand parsing and the assembler.
 - `machine/`: the functional model (state, memory and MMIO, execution, the peripherals, the
   control unit and the pipeline), with no page around it.
-- `c/`: compiling C through Compiler Explorer, and how its lines and variables map to the program.
+- `c/`: compiler configuration, C program state and source/local-variable analysis.
+- `examples/`: built-in programs and shared memory-depth defaults.
+- `app/`: startup and wiring between controllers and view refresh callbacks.
+- `testing/`: the explicit inspection API, included only in test builds.
 - `hdl/`: HDL mode (state, sources, testbench, engine, runs, recordings, checkpoints, synthesis,
   the cross-check).
 - `ui/`: the editor, panels, peripherals, waveform, datapath drawing and the rest of the page.
 
-`main.ts` is the entry point. esbuild bundles from it into one script (`tools/bundle.js`, with
-the `esbuild-svelte` plugin; it runs in a child process because the plugin needs esbuild's
-asynchronous API and `tools/page.js` is synchronous for the build and the tests); main.ts puts every
-module's exports on `window` as getters (so a variable reads its current value), for the
-tests and the few inline handlers left in `index.html`, mounts the Svelte components
-(`ui/mount.ts`), and then runs the load-time work of the modules that have any (`on…Load()`)
-in page order, ending with the boot (`ui/datapath.ts`). A module does nothing but declare at load: event listeners, `window` aliases
-and the boot are in its `on…Load()`.
+`main.ts` starts the application through `app/bootstrap.ts`. Startup installs the machine
+and HDL hosts and cross-view callbacks, mounts Svelte, registers browser listeners, and
+initializes the editor and simulator when CodeMirror is ready. `ui/editor-controller.ts`
+creates the editor; `ui/settings.ts` owns settings actions and `ui/settings-state.ts` owns
+its display state and linker drafts. Execution metrics, file downloads, source loading,
+editor document operations and editor layout each have dedicated modules.
+
+`tools/bundle-options.js` defines the esbuild/Svelte configuration used by the build and
+architecture checks. `tools/bundle.js` runs in a child process because the Svelte plugin
+requires an asynchronous API and `tools/page.js` provides synchronous page building.
+Production startup exports no simulator functions or state on `window`. Tests explicitly
+request `testApi: true` from the page builder, which selects `testing/main.ts` and exposes
+only the named inspection API at `window.rvsimTest`. Components import handlers directly.
+`npm run check:architecture` checks the production bundle graph: UI/application modules
+have no dependency cycles, domain modules do not import UI/application code, and test
+inspection modules are absent from the production build.
 
 The simulator's state is in `machine/state.ts`, one object per part: `cpu` (registers, PC,
 counters), `memory`, `layout` (segment bases and sizes), `program` (machine code, labels,
@@ -51,38 +62,45 @@ addresses and `machine/mmio.ts` the table of what each register does. HDL mode's
 `hdlActivity`), the editor's in `ui/editor-state.ts` (`editorState`) and the compiled C program's
 in `c/state.ts` (`cProgram`).
 
-The machine tells the page what it needs through `machine/host.ts`, one interface (log a line,
-the peripherals or OLED changed, UART output, a register was touched, read a syscall's input,
-the source line of an address) that `ui/machine-host.ts` connects to the console and panels;
-with no host installed it runs silently. Where HDL mode or the datapath drawing take part in a
-shared action (Step, Reset, refreshing the registers or the toolbar), the shared function calls
-them by name.
+`machine/host.ts` describes the machine's logging, peripheral updates, source-line lookup
+and syscall input callbacks. `ui/machine-host.ts` supplies the browser implementation;
+without it the machine runs silently and input is treated as cancelled. Input syscalls
+use the host even when no browser globals exist. HDL services use `hdl/host.ts`, wired by
+`ui/hdl-host.ts`, for display updates and functional cross-check execution. Cross-view
+refreshes use the typed port in `ui/view-effects.ts`, installed by `app/view-effects.ts`,
+so view modules can request related refreshes without importing sibling controllers.
 
 The page is one Svelte 5 component, `ui/App.svelte`, made of the others in `ui/*.svelte`;
-`index.html` holds only the head and the script. `ui/mount.ts` mounts it on `<body>` before any
-module's load-time work, so every element exists from load, as it would in static markup, and
-keeps the id the modules and the tests use. The diagrams are files in `src/figures`, included
-as markup at build time (`tools/bundle.js` loads `.svg` as text): the single-cycle datapath,
-and the pipelined datapaths and the branch predictor that `tools/pdp_build.py --embed` writes.
-CodeMirror is created in `#cmEditorContainer` at boot.
+`index.html` holds the HTML shell and script reference. `ui/mount.ts` mounts the application on
+`<body>` before startup hooks query its controls. Conditional panels mount and unmount as
+their state changes; code querying them must account for their lifecycle. The diagrams in
+`src/figures` are included as markup at build time (`tools/bundle.js` loads `.svg` as text):
+the single-cycle and pipelined datapaths and the branch predictor.
+CodeMirror is created in `#cmEditorContainer` at boot. The built-in programs are the
+public files `examples/asm/DIP_to_LED.asm` and `examples/c/DIP_to_LED.c`, imported as text
+by `examples/builtins.ts` and embedded by esbuild; no source fetch is needed for them.
 
 The state the components show stays plain objects, not `$state`: the simulator reads and
 writes it on every instruction, and a reactive proxy there would cost every instruction.
 Instead each view has a revision counter in `ui/views.svelte.ts` (`viewRev`), and
-`redraw(view)` raises it and calls `flushSync()`, so the view is drawn before the call
-returns, for the caller and for a test reading the DOM next. A view's model is built in its
-`.ts` module, where `tsc` checks it, and assigned afresh as a new object (`disasmModel`,
+`redraw(view)` raises it. `batchViews()` groups updates so the outermost action flushes
+Svelte once before returning; outside a batch, redraw flushes immediately. Console output
+uses `redrawDeferred()` to render on the next animation frame. `flushViews()` explicitly
+drains pending updates, including post-render layout reads followed by writes. A view's
+model is built in its `.ts` module, where `tsc` checks it (`disasmModel`,
 `memModel`, `regModel`, `localsModel`, `periphDisplay()`, `toolbar`, `dpHeader`, `dpPanel`,
 `waveView`, `settingsModel`, `immPopoverView`, `findView`, `floatView`, `dockView`, `consoleLines`,
-and the dragged sizes and the page's modes in `ui/page-layout.ts`); the component derives from it
-on the counter, and holds markup and event bindings only. The modes (`pageMode`: HDL mode, each
+and the dragged sizes and the page's modes in `ui/page-layout.ts`). Controllers replace
+snapshots or update shared models such as `toolbar`; components re-read them when their
+revision changes. The modes (`pageMode`: HDL mode, each
 strip open, in its panel tab, maximised, pipelined or showing the timeline) are classes on
 `<body>` for the stylesheet, which `App.svelte` sets from the model; code asks the model, not the
-classes. Called from inside Svelte's own update (a component's effect), `redraw()` only
-marks the view, which that update then draws. The toolbar's model (`ui/toolbar-state.ts`) has several
-owners: `run-control.ts` sets the buttons, `hdl/shared-ui.ts` HDL mode's overrides of them,
-`datapath.ts` the Datapath/Waveform button, `hdl/sources.ts` the Verilog chip, `editor.ts` the
-status message and `shared-ui.ts` the metrics.
+classes. During a Svelte effect, redraw leaves rendering to Svelte; an explicit
+`flushViews()` request is deferred to a microtask to avoid a nested render.
+The toolbar's model (`ui/toolbar-state.ts`) has several
+owners: `run-control.ts` sets execution controls, `hdl-toolbar.ts` applies HDL overrides,
+`datapath.ts` sets the visualization button, `hdl-source-controller.ts` sets source
+readiness, `console.ts` sets status messages and `stats.ts` builds execution metrics.
 
 A control's state comes from the model (the Send button's label from `uart.pending`, a slider
 from `accel`, a button's `disabled` and `title` from the toolbar's), so code that changes the
@@ -112,17 +130,19 @@ in, so an event a test dispatches has to bubble, as a browser's does. Svelte als
 whitespace in markup; text whose spaces matter (the datapath header's) is written as an
 expression.
 
-`npm run typecheck` runs `tsc` over all of `src/ts` under `strict`; it does not read `.svelte` files, which the Svelte compiler only strips of their types, so their logic is kept to calls into the `.ts` modules. `src/ts/globals.d.ts`
-declares what is on `window` besides the modules' exports: the desktop app's bridge
-(`RvNative`, mirroring `desktop/app/src/rvnative.js`), the folder handle of the File System Access API
-(`DirHandle`), Compiler Explorer's response (`GodboltResponse`) and the test hooks. `CM6`, the
-CodeMirror bundle, is typed from the `@codemirror/*` and `@lezer/highlight` packages that
-`package.json` pins, the same ones `npm run build:cm6` builds the bundle from
-(`vendor/codemirror/`), and the editor code imports their types with `import type`, which the
-build drops. Nothing in the page is `any`.
-`ui/dom.ts` has `byId<T>()`, an element lookup typed by what the id names (in `index.html` or a mounted component), and
-`targetEl()`, the element an event happened on; `errors.ts` has `errorMessage()` for whatever a
-`catch` receives. The styles are joined in the order of
+`npm run typecheck` runs both strict TypeScript checking and `svelte-check`, including
+component scripts, props, event handlers and templates. TypeScript and the component
+checker use compatible pinned versions. CI runs typecheck, architecture checks, build
+and the default tests on pull requests and application branch pushes.
+`src/ts/globals.d.ts` describes external browser integrations: the desktop bridge,
+CodeMirror, the folder API and compiler-response fixtures. The test inspection API has
+its own declaration in `testing/globals.d.ts`. CodeMirror types come from the pinned
+`@codemirror/*` and `@lezer/highlight` packages, the same ones used by `npm run build:cm6`.
+
+`ui/dom.ts` provides `byId<T>()`, which returns null for an absent element, and
+`requiredById<T>()`, which throws a descriptive error if a required mounted control is
+missing. Both retain the caller's expected element type. `targetEl()` safely identifies an
+event target element; `errors.ts` provides `errorMessage()` for caught values. The styles are joined in the order of
 `src/styles/order.json`. `dist/index.html` names `app.js` and `app.css` with a hash of their
 content (`app.js?v=…`), so a browser never runs a cached copy of an older build.
 
@@ -1414,7 +1434,7 @@ Global shortcuts do not fire while a form field (UART input, address box, find f
 
 ## 12. Automated test suite
 
-The Node/jsdom harness is in [`riscv_simulator_tests/`](riscv_simulator_tests). Every suite loads the page built from `src/` (`page.js`, through `tools/page.js`, with its script and styles inline), so the tests exercise the shipped code rather than a copy of its logic; there is no separate build before testing. The build is not minified unless `RVSIM_TEST_MINIFIED=1`. `test_hdl_folder_browser.js` and `test_state_consistency.js` serve the minified build to Chrome, and `test_desktop_app.js` runs the built app, which carries `dist/`. `npm test` runs 30 suites; five more need tools `npm test` cannot assume and are run on their own (`npm run test:native`, `test:verilator`, `test:folder`, `test:state`, `test:desktop`).
+The test harness is in [`riscv_simulator_tests/`](riscv_simulator_tests). Page integration suites load the application built from `src/` (`page.js`, through `tools/page.js`, with scripts and styles inline); no separate build is needed. The build is unminified unless `RVSIM_TEST_MINIFIED=1`. Pure machine tests bundle the modules they exercise. Browser suites serve the application to Chrome, and `test_desktop_app.js` runs the built app. `npm test` runs 36 suites; seven additional suites have separate commands for browser, native-tool or network prerequisites (`test:native`, `test:verilator`, `test:folder`, `test:state`, `test:desktop`, `test:offline-engines`, `test:rendering-browser`).
 
 Shared infrastructure, not suites: `godbolt_cache.js` with `godbolt_cache*.json` answers the Godbolt compile requests for the examples, and `examples_fetch.js` serves `examples/` from disk. Both stand in for network access that jsdom does not have. `cm6_bundle.min.js` is the CodeMirror bundle injected into each page.
 
@@ -1424,6 +1444,12 @@ Shared infrastructure, not suites: `godbolt_cache.js` with `godbolt_cache*.json`
 
 | Test script | What it checks |
 |---|---|
+| `test_machine_host.js` | All input syscalls with no browser globals, cancellation, string bounds and the default host. |
+| `test_application_boundaries.js` | Production/test API isolation, startup, toolbar actions, optional/required DOM lookups and editor undo/redo. |
+| `test_multicycle_timing.js` | Distinct configured costs for integer, FP load/store and fused arithmetic through assembly, Step, Back and replay. |
+| `test_view_batching.js` | Nested action batches, post-render layout ordering, deferred console rendering and retention, and memory-width cache invalidation. |
+| `test_fp_rounding.js` | Static floating-point rounding modes, ties, subnormals, overflow and fused arithmetic. |
+| `test_compile_races.js` | Superseded C compilation, edits, reset, language and settings changes. |
 | `test_tab_and_autocomplete.js` | CodeMirror key handling: literal Tab, block indent, operand autocomplete, signature help. |
 | `test_breakpoint_highlight_and_snap.js` | Breakpoint snapping from comments, blank lines and directives; the gutter highlight. |
 | `test_jsdom.js` | Boot smoke test. |
@@ -1462,8 +1488,10 @@ Shared infrastructure, not suites: `godbolt_cache.js` with `godbolt_cache*.json`
 | `test_hdl_native.js` | Rust, and a native Icarus build (`desktop/scripts/build-iverilog.sh` into `desktop/iverilog/<os>-<arch>`, or `HDL_NATIVE_DIR`); `RVSIM_CORE_DIR` optional | Two pages, one bridged to native Icarus through `rvnative-bridge` (built by cargo, or `RVSIM_BRIDGE`) and one to `vendor/verisim/` run in Node, load the same sources as a folder, run 40,000 cycles of DIP to LED and replay a switch change from a checkpoint; recordings and waveforms must be identical. Also folder selection (testbenches, a Vivado `.runs` copy, a duplicate module), re-reading on focus, a compile error, and Reset killing `vvp`. On the native page, chunked runs: a switch moved mid-run, Pause and Run, a breakpoint, *Real time*, no trace, the waveform, the mid-run display against the same point shown from scratch, and a 90,000-cycle run's waveform window against a run from reset. |
 | `test_verilator.js` | Rust, native Icarus and Verilator builds (`desktop/scripts/build-verilator.sh`), run through `rvnative-bridge`, a C++20 compiler (or `RVSIM_FORCE_ZIG=1` with network access, which fetches Zig); `RVSIM_CORE_DIR` optional | The Simulator setting (disabled with a tooltip in a browser); a build reported on the status line and cached by content; a 40,000-cycle run recording what Icarus records; an input change, Resume, the Wrapper-only waveform, a compile error, Reset during a build; live runs (a switch moved mid-run checked against a replay, Pause under real-time pacing, Resume, a breakpoint, typed UART input, the per-simulator cycle defaults, a 5,000,000-cycle run trimmed to its last 2,000,000, a live dump stopping at 20 MB); 200,000 cycles timed on both simulators with the waveform on and off; and, in a separate process, checkpoints (Resume, an input change and both waveforms from one, each equal to a run from reset; a corrupted checkpoint and an `initial` block with `<=` falling back to reset). |
 | `test_hdl_folder_browser.js` | Chrome (`CHROME_CHANNEL` selects another); `RVSIM_CORE_DIR` | The folder picker in headless Chrome, using an origin-private folder in place of a picked one: what loads, re-reading on focus, the handle surviving a reload, *Clear files* forgetting it, and the `webkitdirectory` fallback. |
-| `test_state_consistency.js` | Chrome (`CHROME_CHANNEL` selects another); `RVSIM_CORE_DIR` for the HDL actions; network access to Godbolt for C, through `HTTPS_PROXY` when set | Seeded random sequences of what a user does (microarchitecture from Settings and the strip, predictor and hazard switches, cycles table, clock, Reset Tab, engine, language, examples, the editor-help switch, Assemble, Step, Back, Run and Pause, HDL runs with the processor loaded, the Datapath/Waveform button, the strip's views, ◀ ▶ and maximise, panel chips, reloads, and on one run crossing the phone breakpoint), on a desktop and a phone viewport; after every action each view is compared with the state it shows (the microarchitecture everywhere it appears, the diagram shown, the encoding column, the editor's stage letters, engine and language buttons, the editor-help switch and its compartment, the Example menu, metrics, registers, the waveform's Cycle box, every Settings control, the `<body>` modes and the panel chips), and a reload must bring the settings back unchanged. A failure prints the last actions; `node test_state_consistency.js [steps] [seed]` replays one. |
-| `test_desktop_app.js` | The Tauri app (`npm run desktop:build`, or `RVSIM_APP_EXE`), `tauri-driver` and the platform's WebDriver (`WebKitWebDriver` on Linux), a display; `RVSIM_CORE_DIR` optional | Launches the app through WebDriver: loading from the app, no Node in the page, the folder button with the dialog's answer given by `RVSIM_TEST_FOLDER`, Run lighting the LEDs, an Icarus run taking a switch while it runs and pausing part-way, Verilator selected in Settings, built and run live with a switch flipped mid-run, nothing fetched for the engines, the folder remembered across a restart, and links to the web reaching the system browser (on Linux, a stand-in `xdg-open` records them) while the window stays on the page. |
+| `test_state_consistency.js` | Chrome (`CHROME_CHANNEL` selects another); `RVSIM_CORE_DIR`; network access to Godbolt for C, through `HTTPS_PROXY` when set | Seeded random sequences of what a user does (microarchitecture from Settings and the strip, predictor and hazard switches, cycles table, clock, Reset Tab, engine, language, examples, the editor-help switch, Assemble, Step, Back, Run and Pause, HDL runs with the processor loaded, the Datapath/Waveform button, the strip's views, ◀ ▶ and maximise, panel chips, reloads, and on one run crossing the phone breakpoint), on a desktop and a phone viewport; after every action each view is compared with the state it shows (the microarchitecture everywhere it appears, the diagram shown, the encoding column, the editor's stage letters, engine and language buttons, the editor-help switch and its compartment, the Example menu, metrics, registers, the waveform's Cycle box, every Settings control, the `<body>` modes and the panel chips), and a reload must bring the settings back unchanged. A failure prints the last actions; `node test_state_consistency.js [steps] [seed]` replays one. |
+| `test_desktop_app.js` | A test-enabled Tauri app (`npm run desktop:build:test`, or `RVSIM_APP_EXE`), `tauri-driver` and the platform's WebDriver (`WebKitWebDriver` on Linux), a display; `RVSIM_CORE_DIR` optional | Launches the app through WebDriver: loading from the app, no Node in the page, the folder button with the dialog's answer given by `RVSIM_TEST_FOLDER`, Run lighting the LEDs, an Icarus run taking a switch while it runs and pausing part-way, Verilator selected in Settings, built and run live with a switch flipped mid-run, nothing fetched for the engines, the folder remembered across a restart, and links to the web reaching the system browser (on Linux, a stand-in `xdg-open` records them) while the window stays on the page. |
+| `test_offline_engines.js` | Chrome/Chromium; no private RTL | Blocks external requests and runs Icarus/WASM and Yosys with the public prebuilt core under a path prefix. |
+| `test_rendering_browser.js` | Chrome/Chromium | Step/Back autoscroll, focus, memory width and font changes, resize, mobile transitions and deferred console rendering. |
 
 `oneoff_oled_modes.js` is not a suite. It runs the same programs on the JS model and on the RTL's Wrapper through Icarus and compares the two 96×64 frame buffers pixel by pixel, covering 16- and 24-bit colour, `vary_col`/`vary_row`, both auto-advance directions with wrap and repositioning, and the byte-lane rules of each colour format.
 

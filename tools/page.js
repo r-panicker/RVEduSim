@@ -1,10 +1,8 @@
-// Builds the page from src/: the markup in src/index.html, the styles in
-// src/styles (in the order of order.json) and the scripts in src/ts.
+// Builds the HTML shell in src/index.html, shared styles in src/styles
+// (in order.json order), and the TypeScript/Svelte application in src/ts.
 //
-// The scripts are ES modules and Svelte components, bundled by esbuild from
-// src/ts/main.ts into one script (tools/bundle.js); minified, the names
-// inside it are shortened, and main.ts puts every module's exports on window
-// under their own names.
+// The selected entry point is bundled into one script by tools/bundle.js.
+// Test pages explicitly request testApi; production includes no inspection API.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -15,8 +13,8 @@ const ROOT = path.resolve(__dirname, '..');
 const SRC = path.join(ROOT, 'src');
 const read = f => fs.readFileSync(f, 'utf8');
 
-function buildPage({ minify = true } = {}) {
-  const js = execFileSync(process.execPath, [path.join(__dirname, 'bundle.js')].concat(minify ? ['--minify'] : []),
+function buildPage({ minify = true, testApi = false } = {}) {
+  const js = execFileSync(process.execPath, [path.join(__dirname, 'bundle.js')].concat(minify ? ['--minify'] : [], testApi ? ['--test-api'] : []),
     { encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'inherit'] });
   const order = JSON.parse(read(path.join(SRC, 'styles', 'order.json')));
   const cssSrc = order.map(f => read(path.join(SRC, 'styles', f))).join('\n');
@@ -35,8 +33,8 @@ function inlinePage(opts) {
 
 // dist/: the page, with app.js and app.css named by a hash of their content
 // in the links so that a browser never runs a cached copy of an older build.
-function writeDist({ minify = true, dir = path.join(ROOT, 'dist') } = {}) {
-  const { html, js, css } = buildPage({ minify });
+function writeDist({ minify = true, testApi = false, dir = path.join(ROOT, 'dist') } = {}) {
+  const { html, js, css } = buildPage({ minify, testApi });
   const v = s => crypto.createHash('sha256').update(s).digest('hex').slice(0, 10);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'app.js'), js);

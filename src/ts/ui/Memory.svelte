@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { activateOnKey } from './keyboard-activate';
   // The Memory panel, built by updateMemoryView() in memory-register-views.ts:
   // a region's words, one per row, as bytes or as whole words. Editing is in
   // that module too. The address and row-count boxes are read by
@@ -72,13 +73,14 @@
       {#if r.word}
         {@const w = r.word}
         {#snippet wordCell()}<span class="val word-cell" class:changed={w.changed} class:readonly-code={!w.editable}
-          data-addr={w.addr} data-size="4" title={w.title}
+          data-addr={w.addr} data-size="4" title={w.title} role="button" aria-disabled={!w.editable} tabindex={w.editable ? 0 : -1}
+          onkeydown={e => { if (w.editable) activateOnKey(e, () => startMemWordCellEdit(e, w.addr)); }}
           onclick={w.editable ? (e => startMemWordCellEdit(e, w.addr)) : null}>{w.hex}</span>{/snippet}
         {@render labelled(r.label, wordCell)}
       {:else if r.bytes}
         {@const bytes = r.bytes}
         {#snippet byteCells()}<span class="mem-row-bytes">{#each bytes as b (b.addr)}{#if b.editable}<span class="val"
-          class:changed={b.changed} contenteditable="true" spellcheck="false" data-addr={b.addr} data-size="1" data-old={b.hex}
+          role="textbox" tabindex="0" aria-label="Memory byte at {b.addr.toString(16)}" class:changed={b.changed} contenteditable="true" spellcheck="false" data-addr={b.addr} data-size="1" data-old={b.hex}
           onfocus={e => startMemByteEdit(e.currentTarget)} ondblclick={e => startMemWordEdit(e, b.addr)}
           onkeydown={e => handleMemByteEditKey(e, e.currentTarget)} onblur={e => commitMemByteEdit(e.currentTarget)}
           title={b.title}>{b.hex}</span>{:else}<span class="val readonly-code" class:changed={b.changed} data-addr={b.addr}
@@ -88,9 +90,13 @@
     </span><span class="mem-ascii-block">
       {#if r.word}
         <span class="val-dec" class:changed={r.word.changed} class:readonly-code={!r.word.editable} title={r.word.decTitle}
+          role="button" aria-disabled={!r.word.editable} tabindex={r.word.editable ? 0 : -1}
+          onkeydown={e => { if (r.word?.editable) activateOnKey(e, () => startMemWordCellEdit(e, r.word!.addr)); }}
           onclick={r.word.editable ? (e => startMemWordCellEdit(e, r.word!.addr)) : null}>{r.word.dec}</span>
       {:else if r.bytes}
         <span class="mem-ascii-group">{#each r.bytes as b (b.addr)}<span class="ascii" class:changed={b.changed} title={b.asciiTitle}
+          role="button" aria-disabled={!b.editable} tabindex={b.editable ? 0 : -1}
+          onkeydown={e => { if (b.editable) activateOnKey(e, () => focusMemByte(b.addr)); }}
           onclick={b.editable ? (() => focusMemByte(b.addr)) : null}>{b.ch}</span>{/each}</span>
       {/if}
     </span></div>

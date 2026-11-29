@@ -3,7 +3,7 @@
   // A value cell is edited in place on a click (memory-register-views.ts),
   // or in a popup on a double click.
   import { viewRev } from './views.svelte';
-  import { REPLAYED_STATE_TITLE, regModel, setRegDecSigned } from './panels';
+  import { REPLAYED_STATE_TITLE, regModel, setRegDecSigned } from "./registers";
   import { commitRegEdit, handleRegEditKey, popRegEditModal, startRegEdit } from './memory-register-views';
   import SignToggle from './SignToggle.svelte';
 

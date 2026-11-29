@@ -3,8 +3,8 @@
 // group is one object that every part of HDL mode reads and writes.
 
 import type { HdlCheckpoint, HdlWave } from './checkpoints';
-import type { hdlMemFiles } from './memory-images';
 import type { HdlLiveRun } from './live';
+import type { hdlMemFiles } from './memory-images';
 import type { HdlBase } from './seek';
 
 // Cycles a run records, per simulator: long enough to use the inputs while

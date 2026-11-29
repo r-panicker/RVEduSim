@@ -1,28 +1,17 @@
-// The code editor: CodeMirror 6 language modes, theme, gutters, tooltips
-// and autocomplete, the editor proxy and history, the console log and
-// status bar, and the editor/dock splitter.
+// CodeMirror language modes, extension state, gutters, tooltips and autocomplete.
 
-import { cancelCCompilation, getCVarAtSourceLine } from '../c/compile';
-import { readMem, readMemSigned } from '../machine/memory';
-import { initializeState } from '../machine/reset';
-import { cpu, program, run, stepHistory } from '../machine/state';
-import { PDP_COLOUR } from './datapath';
-import { updateDisassembly } from './disassembly';
-import { editorState } from './editor-state';
-import { downloadTextFile, hideExecMarker, toggleBreakpoint, updateStats } from './execution';
-import { updateMemoryView } from './memory-register-views';
-import { RISCV_AUTOCOMPLETE_DOCS, clampGridRowWidths, escapeHtml, extractEditorSymbols, getAssemblyLineContext, updateRegisters } from './panels';
-import { updateToolbarButtonStates } from './run-control';
-import { byId } from './dom';
-import { redrawToolbar, toolbar } from './toolbar-state';
-import { redraw, redrawDeferred } from './views.svelte';
-import { pageLayout, setDockWidth } from './page-layout';
-import type { StringStream, HighlightStyle } from '@codemirror/language';
+import { cpu, program, run } from '../machine/state';
+import { RISCV_AUTOCOMPLETE_DOCS, extractEditorSymbols, getAssemblyLineContext } from './assembly-help';
+import { escapeHtml } from './html';
+
+import type { Completion, CompletionContext } from '@codemirror/autocomplete';
+import type { HighlightStyle, StringStream } from '@codemirror/language';
 import type { EditorState, Extension, Line, RangeSet, SelectionRange, StateEffect, StateEffectType, StateField, Transaction } from '@codemirror/state';
 import type { BlockInfo, DecorationSet, EditorView, GutterMarker, Tooltip } from '@codemirror/view';
-import type { Completion, CompletionContext } from '@codemirror/autocomplete';
-
-
+import { getCVarAtSourceLine } from '../c/locals';
+import { readMem, readMemSigned } from '../machine/memory';
+import { editorState } from './editor-state';
+import { PDP_COLOUR } from './pipeline-colours';
 
 // The editor's shared state (language, file name, Find & Replace) is
 // editorState in ui/editor-state.ts. EXAMPLE_FILENAMES and EXAMPLE_MENU are
@@ -57,7 +46,6 @@ export const RISCV_REGISTERS_SET = new Set([
   'ft0','ft1','ft2','ft3','ft4','ft5','ft6','ft7','fs0','fs1','fa0','fa1','fa2','fa3','fa4','fa5',
   'fa6','fa7','fs2','fs3','fs4','fs5','fs6','fs7','fs8','fs9','fs10','fs11','ft8','ft9','ft10','ft11'
 ]);
-
 
 export const RISCV_CSRS_SET = new Set([
   'mstatus','mie','mtvec','mepc','mcause','mtval','mip','misa','mvendorid','marchid','mimpid','mhartid',
@@ -132,12 +120,9 @@ export const riscvStreamParser = {
 };
 
 // ---- CodeMirror 6 extension objects ---------------------------------
-// Created lazily by buildEditorExtensions() once window.CM6 is available
-// (CDN-loaded with a local fallback; the app boots only when CM6 exists).
-// Declared at the top level because initCodeMirrorEditor(), setLanguageMode()
-// and the window-exposed helpers reference them.
-// CodeMirror's objects are typed any: the bundle is loaded at run time and
-// ships no declarations.
+// Created by buildEditorExtensions() after the loader supplies window.CM6.
+// Shared by editor initialization, language changes and editor helpers;
+// their types come from the pinned CodeMirror packages.
 // What the gutters hold: breakpoint markers for the gutter and for the line numbers.
 export interface BreakpointMarks { gutter: RangeSet<GutterMarker>; lineNumbers: RangeSet<GutterMarker> }
 export let riscvLanguage!: Extension, cLanguage!: Extension, riscvHighlightStyle!: HighlightStyle, riscvEditorTheme!: Extension,
@@ -156,7 +141,7 @@ export function formatActiveInstructionSignature(formatStr: string, operandIndex
   }
   const mnem = formatStr.slice(0, spaceIdx);
   const operandPart = formatStr.slice(spaceIdx + 1);
-  
+
   const operands = operandPart.split(',');
   const formattedOperands = operands.map((op, idx) => {
     const trimmed = op.trim();
@@ -165,11 +150,11 @@ export function formatActiveInstructionSignature(formatStr: string, operandIndex
     }
     return `<span style="color:#cdd6f4;">${escapeHtml(trimmed)}</span>`;
   });
-  
+
   return `<span style="color:#89b4fa;font-weight:bold;">${escapeHtml(mnem)}</span> ` + formattedOperands.join(', ');
 }
 
-export function buildEditorExtensions() {
+export function buildEditorExtensions(toggleBreakpoint: (line: number) => void) {
   riscvLanguage = CM6.StreamLanguage.define(riscvStreamParser);
 
 // C Language Stream Parser for CodeMirror 6
@@ -540,20 +525,20 @@ pipeStagesField = CM6.StateField.define<RangeSet<GutterMarker>>({
 function getSignatureTooltip(state: EditorState) {
   const sel: SelectionRange = state.selection.main;
   if (!sel.empty) return null;
-  
+
   const line: Line = state.doc.lineAt(sel.head);
   const textBefore = line.text.slice(0, sel.head - line.from);
-  
+
   if (textBefore.includes('#') || textBefore.includes(';')) return null;
-  
+
   const lineCtx = getAssemblyLineContext(textBefore);
   if (lineCtx.context !== 'OPERAND' || !lineCtx.activeMnemonic) return null;
-  
-  const activeInst = (typeof RISCV_AUTOCOMPLETE_DOCS !== 'undefined') ? RISCV_AUTOCOMPLETE_DOCS.find(
+
+  const activeInst = (RISCV_AUTOCOMPLETE_DOCS.find(
     d => (d.type === 'inst' || d.type === 'pseudo' || d.type === 'directive') && d.name.toLowerCase() === lineCtx.activeMnemonic
-  ) : null;
+  ));
   if (!activeInst) return null;
-  
+
   return {
     pos: sel.head,
     above: true,
@@ -562,7 +547,7 @@ function getSignatureTooltip(state: EditorState) {
       const dom = document.createElement('div');
       dom.className = 'cm-signature-tooltip';
       dom.style.cssText = 'padding:6px 10px;font-size:12px;background:#181825;color:#cdd6f4;border:1px solid #89b4fa;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,0.5);line-height:1.4;pointer-events:none;z-index:999;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
-      
+
       const sigHtml = formatActiveInstructionSignature(activeInst.format, lineCtx.operandIndex);
       dom.innerHTML = `
             <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
@@ -620,15 +605,15 @@ riscvHoverTooltip = CM6.hoverTooltip((view: EditorView, pos: number, _side: numb
         const offsetTxt = `s0 ${varInfo.offset >= 0 ? '+' : '-'} ${Math.abs(varInfo.offset)}`;
         let addrLine = offsetTxt;
         let valueHtml = '';
-        const pcReady = typeof cpu.pc !== 'undefined' && (cpu.pc >>> 0) > varInfo.framePtrAddr;
-        if (typeof program.assembled !== 'undefined' && program.assembled && typeof cpu.regs !== 'undefined' && pcReady) {
+        const pcReady = ((cpu.pc >>> 0) > varInfo.framePtrAddr);
+        if (((program.assembled)) && pcReady) {
           const s0 = cpu.regs[8] >>> 0;
           const addr = (s0 + varInfo.offset) >>> 0;
           const uval = readMem(addr, 4, true) >>> 0;
           const sval = readMemSigned(addr, 4, true);
           addrLine += ` = 0x${addr.toString(16).padStart(8, '0')}`;
           valueHtml = `<div style="font-size:11px;color:#a6adc8;border-top:1px solid #313244;padding-top:3px;margin-top:3px;">Hex 0x${uval.toString(16).padStart(8, '0')} &nbsp;·&nbsp; Dec (signed) ${sval} &nbsp;·&nbsp; Dec (unsigned) ${uval}</div>`;
-        } else if (typeof program.assembled !== 'undefined' && program.assembled && !pcReady) {
+        } else if ((program.assembled) && !pcReady) {
           valueHtml = `<div style="font-size:11px;color:#a6adc8;border-top:1px solid #313244;padding-top:3px;margin-top:3px;">s0 not set up yet at the current PC</div>`;
         }
         dom.innerHTML = `
@@ -646,21 +631,21 @@ riscvHoverTooltip = CM6.hoverTooltip((view: EditorView, pos: number, _side: numb
 
   const commentIdx = lineText.indexOf('#');
   if (commentIdx !== -1 && col >= commentIdx) return null;
-  
+
   const match = lineText.slice(0, col).match(/([.\w]+)$/);
   const wordStart = match ? col - match[1].length : col;
   const matchAfter = lineText.slice(col).match(/^([.\w]+)/);
   const wordEnd = matchAfter ? col + matchAfter[1].length : col;
-  
+
   if (wordStart === wordEnd) return null;
   const word = lineText.slice(wordStart, wordEnd);
   const wordLower = word.toLowerCase();
-  
+
   const userSymbols = extractEditorSymbols(view.state.doc.toString());
-  const allCandidates = [...userSymbols, ...(typeof RISCV_AUTOCOMPLETE_DOCS !== 'undefined' ? RISCV_AUTOCOMPLETE_DOCS : [])];
+  const allCandidates = [...userSymbols, ...((RISCV_AUTOCOMPLETE_DOCS))];
   const docItem = allCandidates.find(d => d.name.toLowerCase() === wordLower);
   if (!docItem) return null;
-  
+
   return {
     pos: line.from + wordStart,
     end: line.from + wordEnd,
@@ -669,9 +654,9 @@ riscvHoverTooltip = CM6.hoverTooltip((view: EditorView, pos: number, _side: numb
       const dom = document.createElement('div');
       dom.className = 'cm-hover-tooltip';
       dom.style.cssText = 'padding:6px 10px;font-size:12px;max-width:360px;background:#1e1e2e;color:#cdd6f4;border:1px solid #45475a;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,0.4);line-height:1.45;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
-      
+
       const badgeLabel = docItem.type === 'directive' ? 'dir' : docItem.type === 'register' ? 'reg' : docItem.type;
-      
+
       dom.innerHTML = `
             <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
               <span style="font-size:10px;padding:1px 5px;border-radius:3px;font-weight:bold;text-transform:uppercase;background:#313244;color:#89b4fa;">${badgeLabel}</span>
@@ -797,9 +782,9 @@ export function riscvAutocomplete(context: CompletionContext) {
   }
 
   const userSymbols = extractEditorSymbols(context.state.doc.toString());
-  const allCandidates = [...userSymbols, ...(typeof RISCV_AUTOCOMPLETE_DOCS !== 'undefined' ? RISCV_AUTOCOMPLETE_DOCS : [])];
+  const allCandidates = [...userSymbols, ...((RISCV_AUTOCOMPLETE_DOCS))];
 
-  const activeInstDoc = (lineCtx.context === 'OPERAND' && lineCtx.activeMnemonic && typeof RISCV_AUTOCOMPLETE_DOCS !== 'undefined') ? 
+  const activeInstDoc = ((lineCtx.context === 'OPERAND' && lineCtx.activeMnemonic)) ?
     RISCV_AUTOCOMPLETE_DOCS.find(d => (d.type === 'inst' || d.type === 'pseudo' || d.type === 'directive') && d.name.toLowerCase() === lineCtx.activeMnemonic) : null;
 
   const wordStr = word ? word.text.toLowerCase() : '';
@@ -849,7 +834,7 @@ export function riscvAutocomplete(context: CompletionContext) {
       info: () => {
         const dom = document.createElement('div');
         dom.style.cssText = 'max-width:380px;font-size:12px;line-height:1.45;padding:6px 8px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#cdd6f4;background:#181825;border-radius:4px;';
-        
+
         let activeInstBanner = '';
         if (activeInstDoc) {
           const sigHtml = formatActiveInstructionSignature(activeInstDoc.format, lineCtx.operandIndex);
@@ -886,203 +871,17 @@ export function riscvAutocomplete(context: CompletionContext) {
   };
 }
 
-// CodeMirror 6 Compatibility Proxy
-export const editor = {
-  get value(): string {
-    return editorState.cm ? editorState.cm.state.doc.toString() : '';
-  },
-  set value(newVal: string) {
-    if (!editorState.cm) return;
-    const currentVal: string = editorState.cm.state.doc.toString();
-    if (currentVal !== newVal) {
-      editorState.cm.dispatch({
-        changes: { from: 0, to: currentVal.length, insert: newVal }
-      });
-    }
-  },
-  get selectionStart(): number {
-    return editorState.cm ? editorState.cm.state.selection.main.from : 0;
-  },
-  set selectionStart(pos: number) {
-    if (!editorState.cm) return;
-    const to: number = editorState.cm.state.selection.main.to;
-    const maxPos: number = editorState.cm.state.doc.length;
-    const clampedPos = Math.max(0, Math.min(pos, maxPos));
-    editorState.cm.dispatch({
-      selection: CM6.EditorSelection.single(clampedPos, Math.max(clampedPos, to))
-    });
-  },
-  get selectionEnd(): number {
-    return editorState.cm ? editorState.cm.state.selection.main.to : 0;
-  },
-  set selectionEnd(pos: number) {
-    if (!editorState.cm) return;
-    const from: number = editorState.cm.state.selection.main.from;
-    const maxPos: number = editorState.cm.state.doc.length;
-    const clampedPos = Math.max(0, Math.min(pos, maxPos));
-    editorState.cm.dispatch({
-      selection: CM6.EditorSelection.single(Math.min(from, clampedPos), clampedPos)
-    });
-  },
-  get scrollTop(): number {
-    return editorState.cm ? editorState.cm.scrollDOM.scrollTop : 0;
-  },
-  set scrollTop(v: number) {
-    if (editorState.cm) editorState.cm.scrollDOM.scrollTop = v;
-  },
-  get scrollLeft(): number {
-    return editorState.cm ? editorState.cm.scrollDOM.scrollLeft : 0;
-  },
-  set scrollLeft(v: number) {
-    if (editorState.cm) editorState.cm.scrollDOM.scrollLeft = v;
-  },
-  focus() {
-    if (editorState.cm) editorState.cm.focus();
-  },
-  setSelectionRange(start: number, end: number) {
-    if (!editorState.cm) return;
-    const maxPos: number = editorState.cm.state.doc.length;
-    const s = Math.max(0, Math.min(start, maxPos));
-    const e = Math.max(0, Math.min(end, maxPos));
-    editorState.cm.dispatch({
-      selection: CM6.EditorSelection.single(s, e),
-      effects: CM6.EditorView.scrollIntoView(s, { y: 'center' })
-    });
-  }
-};
-
-// Editor History using CodeMirror 6 History
-export const editorHistory = {
-  get history() {
-    const u: number = editorState.cm ? CM6.undoDepth(editorState.cm.state) : 0;
-    const r: number = editorState.cm ? CM6.redoDepth(editorState.cm.state) : 0;
-    return new Array(u + r + 1);
-  },
-  get currentIndex() {
-    return editorState.cm ? CM6.undoDepth(editorState.cm.state) : 0;
-  },
-  undo() {
-    if (editorState.cm && CM6.undo(editorState.cm)) {
-      if (typeof updateToolbarButtonStates === 'function') updateToolbarButtonStates();
-      return true;
-    }
-    return false;
-  },
-  redo() {
-    if (editorState.cm && CM6.redo(editorState.cm)) {
-      if (typeof updateToolbarButtonStates === 'function') updateToolbarButtonStates();
-      return true;
-    }
-    return false;
-  },
-  initialState() {
-    if (typeof updateToolbarButtonStates === 'function') updateToolbarButtonStates();
-  }
-};
-
-
-// What the console shows (Console.svelte), oldest first.
-export const consoleLines: { text: string | null; cls: string }[] = [];
-export const CONSOLE_LIMIT = 5000;
-export let consoleDropped = 0;
-
-export function log(msg: string | null, type = 'info') {
-  consoleLines.push({ text: msg, cls: type });
-  if (consoleLines.length > CONSOLE_LIMIT) {
-    consoleDropped += consoleLines.length - CONSOLE_LIMIT;
-    consoleLines.splice(0, consoleLines.length - CONSOLE_LIMIT);
-  }
-  redrawDeferred('console');
-}
-
-export function clearLog() {
-  consoleLines.length = 0;
-  consoleDropped = 0;
-  redraw('console');
-}
-
-export function saveConsoleLog() {
-  const note = consoleDropped ? `${consoleDropped} earlier messages were discarded.\n` : '';
-  downloadTextFile('rvedusim-console.log', note + consoleLines.map(line => line.text ?? '').join('\n'));
-}
-
-export function setStatus(msg: string | null, type = '') {
-  toolbar.status = { text: msg, colour: type === 'error' ? '#f38ba8' : type === 'success' ? '#a6e3a1' : '#a6adc8' };
-  redrawToolbar();
-}
-
-export function resetExecutionForSourceChange() {
-  cancelCCompilation();
-  if (editorState.lastAssembledCode !== null && editor.value === editorState.lastAssembledCode) {
-    return;
-  }
-  initializeState();
-  stepHistory.entries = [];
-  stepHistory.writeLog = [];
-  stepHistory.pixelLog = [];
-  program.assembled = false;
-  run.running = false;
-  program.machineCode = [];
-  run.currentLine = -1;
-  cpu.lastExecutedRd = -1;
-  updateRegisters();
-  updateMemoryView();
-  updateDisassembly();
-  updateStats();
-  hideExecMarker();
-  if (typeof updateToolbarButtonStates === 'function') updateToolbarButtonStates();
-}
-
-// The main splitter, between the editor and the dock. The editor keeps a
-// usable width however far left it is dragged (LEFT_MIN, with the 6px
-// splitter), so the dock never pushes it out of view.
-export const LEFT_MIN = 360;
-export function clampDockWidth(w: number) {
-  return Math.max(220, Math.min(w, Math.max(360, (window.innerWidth || 1200) - LEFT_MIN - 6)));
-}
-let splitterDragging = false;
-
-export function onMainSplitterDown(e: PointerEvent) {
-  splitterDragging = true;
-  (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-  document.body.style.cursor = 'col-resize';
-  document.body.style.userSelect = 'none';
-  e.preventDefault();
-}
-
-export function onMainSplitterMove(e: PointerEvent) {
-  if (!splitterDragging) return;
-  const mainRect = (e.currentTarget as Element).parentElement!.getBoundingClientRect();
-  setDockWidth(clampDockWidth(mainRect.right - e.clientX));
-  // The dock just changed width: re-clamp the 2×2 grid's column widths so
-  // a paired row never keeps its old wide widths and overflows it.
-  clampGridRowWidths();
-}
-
-export function onMainSplitterUp() {
-  if (!splitterDragging) return;
-  splitterDragging = false;
-  document.body.style.cursor = '';
-  document.body.style.userSelect = '';
-  if (pageLayout.dockW !== null) setDockWidth(clampDockWidth(pageLayout.dockW));
-  clampGridRowWidths();
-}
-
-// After a window resize a dragged dock is re-clamped, so a very wide dock
-// can never starve the editor or overflow the window.
-export function initSplitter() {
-  window.addEventListener('resize', () => {
-    if (pageLayout.dockW !== null) {
-      setDockWidth(clampDockWidth(pageLayout.dockW));
-      clampGridRowWidths();
-    }
-  });
-}
-
 // Run once the page has loaded every module (main.ts), in page order.
 export function onEditorLoad() {
   for (let i = 0; i < 32; i++) {
     RISCV_REGISTERS_SET.add('x' + i);
     RISCV_REGISTERS_SET.add('f' + i);
   }
+}
+
+export function updateLineNumbers() {
+  if (!editorState.cm) return;
+  editorState.cm.dispatch({
+    effects: setBreakpointsEffect.of(new Set(run.breakpoints))
+  });
 }

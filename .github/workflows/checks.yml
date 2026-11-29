@@ -1,0 +1,27 @@
+name: Application checks
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'fix/**']
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Use environment proxy settings for live compiler tests
+        run: echo "NODE_USE_ENV_PROXY=1" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npm ci --prefix riscv_simulator_tests
+      - run: npm run typecheck
+      - run: npm run check:architecture
+      - run: npm run build
+      - run: npm --prefix riscv_simulator_tests test

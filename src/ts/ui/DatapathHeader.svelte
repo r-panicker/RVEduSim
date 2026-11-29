@@ -4,7 +4,8 @@
   // the diagram below it are drawn there too.
   import { viewRev } from './views.svelte';
   import { dpHeader, dpNext, dpPlay, dpPrev, dpSetSpeed, dpSetView, toggleDpDock, toggleDpMax } from './datapath';
-  import { openPipeSettings, pipeSetMode } from './pipeline-controls';
+  import { pipeSetMode } from "./pipeline-controls";
+import { openPipeSettings } from "./settings";
 
   const h = $derived.by(() => { viewRev.datapath; return dpHeader; });
 </script>

@@ -79,7 +79,7 @@ function makePage(runner, folder) {
     runScripts: 'dangerously', resources: 'usable',
     url: 'http://localhost:8080/index.html',
     beforeParse(window) {
-      window.__CM6_DISABLE_CDN = true;
+      window.__RVSIM_EXTERNAL_CM6 = true;
       window.addEventListener('DOMContentLoaded', () => {
         try { window.eval(CM6); } catch (e) { console.error('CM6 inject failed:', e.message); }
       });
@@ -155,18 +155,18 @@ setTimeout(async () => {
 
     // --- 1. Picking the folder --------------------------------------
     console.log('\n[1] A folder loads what sits under Wrapper');
-    for (const p of [nat, wasm]) await p.win.hdlPickFolder();
-    const names = nat.win.getHdlFiles().map(f => f.name).sort();
+    for (const p of [nat, wasm]) await p.win.rvsimTest.hdlPickFolder();
+    const names = nat.win.rvsimTest.getHdlFiles().map(f => f.name).sort();
     check('The ' + DESIGN.length + ' design files are loaded (' + names.join(', ') + ')',
       names.join() === DESIGN.slice().sort().join());
     check('The testbenches beside them are left out, and the console names them',
       consoleText(nat.doc).some(l => new RegExp('Left out ' + testbenches + ' file').test(l) && /test_Wrapper_DIP_to_LED\.v/.test(l)));
     check('The copy under proj.runs/ is not loaded',
-      !nat.win.getHdlFiles().some(f => /RV_stub/.test(f.folderPath || '')));
+      !nat.win.rvsimTest.getHdlFiles().some(f => /RV_stub/.test(f.folderPath || '')));
     check('The sources note names the folder',
       new RegExp(DESIGN.length + ' loaded from ' + path.basename(dir) + ', Wrapper found')
         .test(nat.doc.getElementById('hdlSourcesNote').textContent));
-    check('Picking a folder switches to HDL mode', nat.win.getSimEngineMode() === 'hdl');
+    check('Picking a folder switches to HDL mode', nat.win.rvsimTest.getSimEngineMode() === 'hdl');
     check('The folder button is offered', nat.doc.getElementById('hdlFolderBtn').style.display !== 'none');
     // The same reader, for an examples folder: programs and the index, no Verilog.
     const exFiles = (await readFolder(path.join(ROOT, 'examples'), 'examples')).map(f => f.path);
@@ -177,14 +177,14 @@ setTimeout(async () => {
     // --- 2. The same run, both engines --------------------------------
     console.log('\n[2] A run records the same thing on both engines');
     for (const p of [nat, wasm]) {
-      await p.win.loadExample('dip_led');
-      p.win.setDipSwitches(0x00ad);
+      await p.win.rvsimTest.loadExample('dip_led');
+      p.win.rvsimTest.setDipSwitches(0x00ad);
     }
     const t0 = Date.now();
-    const tn = await nat.win.hdlStartTrace(40000);
+    const tn = await nat.win.rvsimTest.hdlStartTrace(40000);
     const tNat = Date.now() - t0;
     const t1 = Date.now();
-    const tw = await wasm.win.hdlStartTrace(40000);
+    const tw = await wasm.win.rvsimTest.hdlStartTrace(40000);
     const tWasm = Date.now() - t1;
     console.log('    40,000 cycles from cold: native ' + tNat + ' ms ' + JSON.stringify(nat.timing.ms) +
       ', WASM ' + tWasm + ' ms ' + JSON.stringify(wasm.timing.ms));
@@ -192,55 +192,55 @@ setTimeout(async () => {
     check('Both engines record the same ' + (tn ? tn.steps.length : 0) + ' instructions',
       !!tn && !!tw && JSON.stringify(tn.steps) === JSON.stringify(tw.steps));
     check('…and the same waveform',
-      !!nat.win.getHdlLastVcd() && stripVcdDate(nat.win.getHdlLastVcd()) === stripVcdDate(wasm.win.getHdlLastVcd()));
+      !!nat.win.rvsimTest.getHdlLastVcd() && stripVcdDate(nat.win.rvsimTest.getHdlLastVcd()) === stripVcdDate(wasm.win.rvsimTest.getHdlLastVcd()));
     {
       // vvp on Windows writes the dump with CRLF line ends.
-      const v = nat.win.getHdlLastVcd();
+      const v = nat.win.rvsimTest.getHdlLastVcd();
       check('A dump with CRLF line ends reads as the same text',
-        nat.win.hdlVcdFromBytes(new TextEncoder().encode(v.replace(/\n/g, '\r\n'))) === v);
+        nat.win.rvsimTest.hdlVcdFromBytes(new TextEncoder().encode(v.replace(/\n/g, '\r\n'))) === v);
     }
-    nat.win.hdlSeek(tn.steps.length);
-    check('The LEDs show the switches (0x' + nat.win.getLedState().toString(16) + ')', nat.win.getLedState() === 0xad);
+    nat.win.rvsimTest.hdlSeek(tn.steps.length);
+    check('The LEDs show the switches (0x' + nat.win.rvsimTest.getLedState().toString(16) + ')', nat.win.rvsimTest.getLedState() === 0xad);
 
     // --- 3. A switch moved late in the recording ----------------------
     // The replay starts from a checkpoint, which the native vvp has to
     // save and restore exactly as the WASM one does.
     console.log('\n[3] An input change replays from a checkpoint');
     const at = Math.floor(tn.steps.length * 0.9);
-    for (const p of [nat, wasm]) { p.win.hdlSeek(at); p.win.clearLog(); }
+    for (const p of [nat, wasm]) { p.win.rvsimTest.hdlSeek(at); p.win.rvsimTest.clearLog(); }
     const t2 = Date.now();
-    nat.win.setDipSwitches(0x0072);
+    nat.win.rvsimTest.setDipSwitches(0x0072);
     // The replay is joined onto the recording in place; it is done once the
     // recording's input timeline holds the change and nothing runs.
-    const replayed = (win, v) => { const t = win.getHdlTrace();
-      return !!t && !win.eval('hdlActivity.running') && !!t.timeline && t.timeline.stim.some(s => s.value === v); };
+    const replayed = (win, v) => { const t = win.rvsimTest.getHdlTrace();
+      return !!t && !win.eval("window.rvsimTest.hdlActivity.running") && !!t.timeline && t.timeline.stim.some(s => s.value === v); };
     await until(() => replayed(nat.win, 0x72), 120000);
     const tResim = Date.now() - t2;
-    wasm.win.setDipSwitches(0x0072);
+    wasm.win.rvsimTest.setDipSwitches(0x0072);
     await until(() => replayed(wasm.win, 0x72), 120000);
     await sleep(200);
-    const rn = nat.win.getHdlTrace(), rw = wasm.win.getHdlTrace();
+    const rn = nat.win.rvsimTest.getHdlTrace(), rw = wasm.win.rvsimTest.getHdlTrace();
     console.log('    native replay: ' + tResim + ' ms');
     check('The replay started from a checkpoint, not from reset',
       !consoleText(nat.doc).some(l => /from reset/.test(l)));
     check('Both engines record the same replay (' + rn.steps.length + ' instructions)',
       JSON.stringify(rn.steps) === JSON.stringify(rw.steps));
-    nat.win.hdlSeek(rn.steps.length);
-    check('The LEDs follow the new switches (0x' + nat.win.getLedState().toString(16) + ')',
-      nat.win.getLedState() === 0x72);
+    nat.win.rvsimTest.hdlSeek(rn.steps.length);
+    check('The LEDs follow the new switches (0x' + nat.win.rvsimTest.getLedState().toString(16) + ')',
+      nat.win.rvsimTest.getLedState() === 0x72);
 
     // --- 4. Editing a file in the folder -------------------------------
     console.log('\n[4] The folder is read again when the window regains focus');
-    nat.win.clearLog();
+    nat.win.rvsimTest.clearLog();
     nat.win.dispatchEvent(new nat.win.Event('focus'));
     check('Nothing changed, so nothing is reloaded and the recording stays',
-      (await nat.win.hdlReadFolder()) === false && nat.win.getHdlTrace() === rn &&
+      (await nat.win.rvsimTest.hdlReadFolder()) === false && nat.win.rvsimTest.getHdlTrace() === rn &&
       !consoleText(nat.doc).some(l => /Reloaded/.test(l)));
     fs.appendFileSync(path.join(dir, EDIT), '\n// edited\n');
     fs.mkdirSync(path.join(dir, 'old'));
     fs.writeFileSync(path.join(dir, 'old', BACKUP), fs.readFileSync(path.join(RV, EDIT), 'utf8'));
     nat.win.dispatchEvent(new nat.win.Event('focus'));
-    await nat.win.hdlReadFolder();
+    await nat.win.rvsimTest.hdlReadFolder();
     await sleep(50);
     const log4 = consoleText(nat.doc);
     check('An edited file is reloaded, and the console says which',
@@ -248,25 +248,25 @@ setTimeout(async () => {
     check('A second file declaring the same module is named in a warning',
       log4.some(l => { const m = new RegExp('More than one file .* declares (?:.*; )?' + EDIT_MODULE + ' \\(([^)]*)\\)').exec(l);
         return !!m && m[1].split(', ').sort().join() === [EDIT, 'old/' + BACKUP].sort().join(); }));
-    check('The recording of the old sources is discarded', nat.win.getHdlTrace() === null);
-    nat.win.hdlRemoveFile(BACKUP);
-    nat.win.clearLog();
+    check('The recording of the old sources is discarded', nat.win.rvsimTest.getHdlTrace() === null);
+    nat.win.rvsimTest.hdlRemoveFile(BACKUP);
+    nat.win.rvsimTest.clearLog();
     nat.win.dispatchEvent(new nat.win.Event('focus'));
-    await nat.win.hdlReadFolder();
+    await nat.win.rvsimTest.hdlReadFolder();
     check('A file removed with × stays out when the folder is read again',
-      !nat.win.getHdlFiles().some(f => f.name === BACKUP));
+      !nat.win.rvsimTest.getHdlFiles().some(f => f.name === BACKUP));
 
     // --- 5. Errors and cancellation -----------------------------------
     console.log('\n[5] Compile errors and Reset');
-    nat.win.clearLog();
+    nat.win.rvsimTest.clearLog();
     fs.writeFileSync(path.join(dir, EDIT), fs.readFileSync(path.join(RV, EDIT), 'utf8').replace(/endmodule/, 'endmodul'));
-    const bad = await nat.win.hdlStartTrace(2000);
+    const bad = await nat.win.rvsimTest.hdlStartTrace(2000);
     check('A syntax error is reported with its file and line, and nothing runs',
       bad === null && consoleText(nat.doc).some(l => new RegExp(EDIT_RE + ':\\d+: error').test(l)));
     fs.copyFileSync(path.join(RV, EDIT), path.join(dir, EDIT));
-    const long = nat.win.hdlStartTrace(5000000).then(t => ({ t }), e => ({ e }));
+    const long = nat.win.rvsimTest.hdlStartTrace(5000000).then(t => ({ t }), e => ({ e }));
     await sleep(800);
-    nat.win.hdlStopWorker();
+    nat.win.rvsimTest.hdlStopWorker();
     const ended = await long;
     check('Reset stops a native run as a cancellation', !!ended.e && ended.e.cancelled === true);
     if (process.platform !== 'win32') {
@@ -281,7 +281,7 @@ setTimeout(async () => {
     // Resume re-runs only the stretch it has to verify.
     console.log('\n[6] Resume from the checkpoint at the end; the Wrapper-only waveform');
     const vcdSame = (win, a, b) => {
-      const p = win.parseVcd(a), q = win.parseVcd(b);
+      const p = win.rvsimTest.parseVcd(a), q = win.rvsimTest.parseVcd(b);
       return p.vars.length === q.vars.length && p.vars.every(v => {
         const c = p.changes.get(v.id) || { times: [], values: [] }, d = q.changes.get(v.id) || { times: [], values: [] };
         return c.times.join() === d.times.join() && c.values.join() === d.values.join();
@@ -290,35 +290,35 @@ setTimeout(async () => {
     fs.rmSync(path.join(dir, 'old'), { recursive: true, force: true });
     const resumed = {};
     for (const [name, p] of [['native', nat], ['wasm', wasm]]) {
-      p.win.setHdlWaveTop(true);
-      p.win.hdlDiscardTrace();
-      await p.win.hdlStartTrace(8000);
-      const vars = p.win.parseVcd(p.win.getHdlLastVcd()).vars.map(v => v.path);
+      p.win.rvsimTest.setHdlWaveTop(true);
+      p.win.rvsimTest.hdlDiscardTrace();
+      await p.win.rvsimTest.hdlStartTrace(8000);
+      const vars = p.win.rvsimTest.parseVcd(p.win.rvsimTest.getHdlLastVcd()).vars.map(v => v.path);
       if (name === 'native') {
         check('The Wrapper-only waveform keeps CLK, PC, Instr, LED_OUT and the register aliases',
           ['CLK', 'dut.PC', 'dut.Instr', 'LED_OUT', 'x5_t0'].every(s => vars.some(v => v === s || v.endsWith('.' + s))));
         check('…and nothing inside RV', !vars.some(v => /\.RV1\./.test(v)));
       }
-      p.win.clearLog();
-      p.win.setStatus('');
+      p.win.rvsimTest.clearLog();
+      p.win.rvsimTest.setStatus('');
       const calls = [];
       const orig = p.win.rvNative.hdlRun;
       p.win.rvNative.hdlRun = (...a) => { calls.push(a); return orig(...a); };
-      await p.win.hdlGrowTrace(10000);
+      await p.win.rvsimTest.hdlGrowTrace(10000);
       p.win.rvNative.hdlRun = orig;
       if (name === 'native') {
         const load = calls.filter(c => c[1] === 'vvp').map(c => c[3].find(x => /^\+CKLOAD=/.test(x)))[0];
         check('The Resume starts 17 cycles before the old end (' + load + ')', load === '+CKLOAD=7983');
       }
-      const grown = { steps: JSON.stringify(p.win.getHdlTrace().steps), vcd: p.win.getHdlLastVcd() };
-      p.win.hdlDiscardTrace();
-      await p.win.hdlStartTrace(10000);
+      const grown = { steps: JSON.stringify(p.win.rvsimTest.getHdlTrace().steps), vcd: p.win.rvsimTest.getHdlLastVcd() };
+      p.win.rvsimTest.hdlDiscardTrace();
+      await p.win.rvsimTest.hdlStartTrace(10000);
       resumed[name] = grown;
       if (name === 'native') {
         check('A Resume is the longer run from reset, recording and waveform',
-          grown.steps === JSON.stringify(p.win.getHdlTrace().steps) && vcdSame(p.win, grown.vcd, p.win.getHdlLastVcd()));
+          grown.steps === JSON.stringify(p.win.rvsimTest.getHdlTrace().steps) && vcdSame(p.win, grown.vcd, p.win.rvsimTest.getHdlLastVcd()));
       }
-      p.win.setHdlWaveTop(false);
+      p.win.rvsimTest.setHdlWaveTop(false);
     }
     check('Both engines resume to the same recording', resumed.native.steps === resumed.wasm.steps);
 
@@ -328,89 +328,89 @@ setTimeout(async () => {
       const { win, doc } = nat;
       const st = () => doc.getElementById('statusBar').textContent;
       const archOf = t => JSON.stringify(t.steps.map(s => [s.cyc, s.pc, s.instr, s.regw, s.memw, s.per]));
-      const fresh = async () => { win.resetAll(); await win.loadExample('dip_led'); win.setDipSwitches(0xad); };
-      win.setHdlDumpVcd(false);
-      win.setHdlWaveTop(false);
-      win.setHdlCycles(100000);
+      const fresh = async () => { win.rvsimTest.resetAll(); await win.rvsimTest.loadExample('dip_led'); win.rvsimTest.setDipSwitches(0xad); };
+      win.rvsimTest.setHdlDumpVcd(false);
+      win.rvsimTest.setHdlWaveTop(false);
+      win.rvsimTest.setHdlCycles(100000);
       await fresh();
-      const run = win.runHdlSimulation();
+      const run = win.rvsimTest.runHdlSimulation();
       check('Run shows its progress chunk by chunk', await until(() => /running - cycle/.test(st()), 60000));
-      await until(() => win.getHdlTrace() && win.getHdlTrace().budget > 33000, 60000);
-      win.setDipSwitches(0x72);
-      const ledSoon = await until(() => win.getLedState() === 0x72, 5000);
+      await until(() => win.rvsimTest.getHdlTrace() && win.rvsimTest.getHdlTrace().budget > 33000, 60000);
+      win.rvsimTest.setDipSwitches(0x72);
+      const ledSoon = await until(() => win.rvsimTest.getLedState() === 0x72, 5000);
       await run;
-      let t = win.getHdlTrace();
+      let t = win.rvsimTest.getHdlTrace();
       check('A switch moved while it runs takes effect while it runs', ledSoon);
       check('…and is on the timeline at the cycle shown (' + JSON.stringify(t.timeline.stim) + ')',
         t.timeline.stim.length === 1 && t.timeline.stim[0].cycle > 30000 && t.budget === 100000);
       const arch = archOf(t), stim = t.timeline.stim.slice();
-      win.hdlDiscardTrace();
-      win.hdlSetStim(stim);
+      win.rvsimTest.hdlDiscardTrace();
+      win.rvsimTest.hdlSetStim(stim);
       check('…and the recording is the one a run from reset with that timeline makes',
-        archOf(await win.hdlBuildTrace(100000, { quiet: true })) === arch);
+        archOf(await win.rvsimTest.hdlBuildTrace(100000, { quiet: true })) === arch);
 
       await fresh();
-      const r2 = win.runHdlSimulation();
-      await until(() => win.getHdlTrace() && win.getHdlTrace().budget > 25000, 60000);
+      const r2 = win.rvsimTest.runHdlSimulation();
+      await until(() => win.rvsimTest.getHdlTrace() && win.rvsimTest.getHdlTrace().budget > 25000, 60000);
       // LED[8], the divided clock, blinks while it runs and holds its level
       // when the clock stops.
       const clk = () => doc.getElementById('led8').classList.contains('on');
       const blink = new Set();
       for (let i = 0; i < 40; i++) { blink.add(clk()); await sleep(20); }
-      win.toggleRunPause();
+      win.rvsimTest.toggleRunPause();
       await r2;
       const held = new Set();
-      for (let i = 0; i < 20; i++) { win.updatePeripherals(); held.add(clk()); await sleep(20); }
+      for (let i = 0; i < 20; i++) { win.rvsimTest.updatePeripherals(); held.add(clk()); await sleep(20); }
       check('The divided-clock LED blinks while it runs, and holds its level once paused', blink.size === 2 && held.size === 1);
-      const b1 = win.getHdlTrace().budget;
+      const b1 = win.rvsimTest.getHdlTrace().budget;
       check('Pause stops it part-way (' + b1 + ')', b1 < 100000 && /paused/.test(st()));
-      await win.runHdlSimulation();
-      check('Run then carries on for another Cycles per Run', win.getHdlTrace().budget === b1 + 100000);
+      await win.rvsimTest.runHdlSimulation();
+      check('Run then carries on for another Cycles per Run', win.rvsimTest.getHdlTrace().budget === b1 + 100000);
 
       await fresh();
-      const bpLine = win.editor.value.split('\n').findIndex(l => /^\s*sw\s+s4/.test(l)) + 1;
-      win.toggleBreakpoint(bpLine);
-      await win.runHdlSimulation();
+      const bpLine = win.rvsimTest.editor.value.split('\n').findIndex(l => /^\s*sw\s+s4/.test(l)) + 1;
+      win.rvsimTest.toggleBreakpoint(bpLine);
+      await win.rvsimTest.runHdlSimulation();
       await sleep(300);
-      t = win.getHdlTrace();
+      t = win.rvsimTest.getHdlTrace();
       check('…and the status line names that line (' + st().slice(0, 60) + ')', new RegExp('stopped at breakpoint \\(line ' + bpLine + ',').test(st()));
       check('A breakpoint stops it on its line, in the first chunk (' + t.budget + ' cycles)',
-        bpLine > 0 && win.sourceLineForPc(t.steps[win.getHdlIndex()].pc) === bpLine && t.budget < 100000);
-      win.toggleBreakpoint(bpLine);
+        bpLine > 0 && win.rvsimTest.sourceLineForPc(t.steps[win.rvsimTest.getHdlIndex()].pc) === bpLine && t.budget < 100000);
+      win.rvsimTest.toggleBreakpoint(bpLine);
 
       await fresh();
-      win.setClkDivBits(16);                         // 1.53 kHz
-      win.setRunPace('real');
-      const r3 = win.runHdlSimulation();
+      win.rvsimTest.setClkDivBits(16);                         // 1.53 kHz
+      win.rvsimTest.setRunPace('real');
+      const r3 = win.rvsimTest.runHdlSimulation();
       await until(() => /running - cycle/.test(st()), 60000);
       await sleep(1500);
-      const shownAt = win.eval('hdlCurrentCycle()');
-      win.setDipSwitches(0x5a);
-      const ledRt = await until(() => win.getLedState() === 0x5a, 3000);
-      win.toggleRunPause();
+      const shownAt = win.eval("window.rvsimTest.hdlCurrentCycle()");
+      win.rvsimTest.setDipSwitches(0x5a);
+      const ledRt = await until(() => win.rvsimTest.getLedState() === 0x5a, 3000);
+      win.rvsimTest.toggleRunPause();
       await r3;
       check('At Real time it is shown at the clock (cycle ' + shownAt + ' after about 1.5 s)', shownAt > 1000 && shownAt < 5000);
       check('…and a switch moved then shows within 3 s', ledRt);
-      win.setRunPace('max');
-      win.setClkDivBits(5);
+      win.rvsimTest.setRunPace('max');
+      win.rvsimTest.setClkDivBits(5);
 
-      win.resetAll();
-      const litAfterReset = await until(() => (win.updatePeripherals(), clk()), 2000);
-      check('…and is lit after Reset' + (litAfterReset ? '' : ' (' + win.eval('JSON.stringify({ running: run.running, live: !!hdlActivity.live, chunked: !!hdlActivity.chunked, play: !!hdlActivity.play, lit: ui.clockLedLit })') + ')'), litAfterReset);
+      win.rvsimTest.resetAll();
+      const litAfterReset = await until(() => (win.rvsimTest.updatePeripherals(), clk()), 2000);
+      check('…and is lit after Reset' + (litAfterReset ? '' : ' (' + win.eval("JSON.stringify({ running: window.rvsimTest.run.running, live: !!window.rvsimTest.hdlActivity.live, chunked: !!window.rvsimTest.hdlActivity.chunked, play: !!window.rvsimTest.hdlActivity.play, lit: window.rvsimTest.ui.clockLedLit })") + ')'), litAfterReset);
 
       await fresh();
-      win.setHdlTrace(false);
-      const r4 = win.runHdlSimulation();
+      win.rvsimTest.setHdlTrace(false);
+      const r4 = win.rvsimTest.runHdlSimulation();
       // LED[15:9] show PC[8:2], which without the trace is the PC each chunk ends at.
       const pcLeds = () => [15, 14, 13, 12, 11, 10, 9].map(b => doc.getElementById('led' + b).classList.contains('on') ? 1 : 0).join('');
       const pcsSeen = new Set(), ledsMatch = [];
-      while (!(win.getHdlTrace() && win.getHdlTrace().budget > 33000) && pcsSeen.size < 50) {
+      while (!(win.rvsimTest.getHdlTrace() && win.rvsimTest.getHdlTrace().budget > 33000) && pcsSeen.size < 50) {
         await sleep(30);
-        const pcNow = win.eval('cpu.pc') >>> 0;
-        if (win.getHdlTrace() && win.getHdlTrace().budget) { pcsSeen.add(pcNow); ledsMatch.push(pcLeds() === ((pcNow >>> 2) & 0x7F).toString(2).padStart(7, '0')); }
+        const pcNow = win.eval("window.rvsimTest.cpu.pc") >>> 0;
+        if (win.rvsimTest.getHdlTrace() && win.rvsimTest.getHdlTrace().budget) { pcsSeen.add(pcNow); ledsMatch.push(pcLeds() === ((pcNow >>> 2) & 0x7F).toString(2).padStart(7, '0')); }
       }
-      win.setDipSwitches(0x33);
-      const ledNt = await until(() => win.getLedState() === 0x33, 5000);
+      win.rvsimTest.setDipSwitches(0x33);
+      const ledNt = await until(() => win.rvsimTest.getLedState() === 0x33, 5000);
       await r4;
       check('Without the trace too', ledNt);
       check('…and the PC LEDs follow the run (' + [...pcsSeen].map(x => x.toString(16)).join(' ') + ')',
@@ -420,18 +420,18 @@ setTimeout(async () => {
       // Real time without the trace: what is shown keeps to the paced clock,
       // not to the end of the recording.
       await fresh();
-      win.setHdlTrace(false);
-      win.setClkDivBits(16);                         // 1.53 kHz
-      win.setRunPace('real');
-      const r6 = win.runHdlSimulation();
+      win.rvsimTest.setHdlTrace(false);
+      win.rvsimTest.setClkDivBits(16);                         // 1.53 kHz
+      win.rvsimTest.setRunPace('real');
+      const r6 = win.rvsimTest.runHdlSimulation();
       await until(() => /running - cycle/.test(st()), 60000);
       await sleep(1500);
-      const shownNt = win.eval('hdlCurrentCycle()'), recNt = win.getHdlTrace().budget;
-      win.setDipSwitches(0x66);
-      const ledPaced = await until(() => win.getLedState() === 0x66, 3000);
-      win.toggleRunPause();
+      const shownNt = win.eval("window.rvsimTest.hdlCurrentCycle()"), recNt = win.rvsimTest.getHdlTrace().budget;
+      win.rvsimTest.setDipSwitches(0x66);
+      const ledPaced = await until(() => win.rvsimTest.getLedState() === 0x66, 3000);
+      win.rvsimTest.toggleRunPause();
       await r6;
-      const stimNt = win.getHdlTrace().timeline.stim;
+      const stimNt = win.rvsimTest.getHdlTrace().timeline.stim;
       check('At Real time without the trace it is shown at the clock (cycle ' + shownNt + ', recorded to ' + recNt + ')',
         shownNt > 1000 && shownNt < 5000 && recNt - shownNt < 2000);
       check('…and a switch moved then shows within 3 s, at the cycle shown (' + JSON.stringify(stimNt) + ')',
@@ -439,61 +439,61 @@ setTimeout(async () => {
 
       // At 100 Hz or less, the testbench reports every PC change (+PCLOG).
       await fresh();
-      win.setClkDivBits(20);                         // 95 Hz
-      const r7 = win.runHdlSimulation();
+      win.rvsimTest.setClkDivBits(20);                         // 95 Hz
+      const r7 = win.rvsimTest.runHdlSimulation();
       const pcsSlow = new Set();
       await until(() => /running - cycle/.test(st()), 60000);
-      for (let i = 0; i < 30; i++) { await sleep(50); pcsSlow.add(win.eval('cpu.pc') >>> 0); }
-      win.toggleRunPause();
+      for (let i = 0; i < 30; i++) { await sleep(50); pcsSlow.add(win.eval("window.rvsimTest.cpu.pc") >>> 0); }
+      win.rvsimTest.toggleRunPause();
       await r7;
       // Every PC change is reported, so the program's first instructions each
       // have their own record; sampling what is shown would catch them only if
       // it started within their first 100 ms.
-      const pcEarly = new Set(win.getHdlTrace().pre.filter(e => e[0] === 'C' && parseInt(e[1][0], 10) < 20).map(e => e[1][1]));
+      const pcEarly = new Set(win.rvsimTest.getHdlTrace().pre.filter(e => e[0] === 'C' && parseInt(e[1][0], 10) < 20).map(e => e[1][1]));
       check('…and at a clock slow enough to watch, the PC LEDs show every instruction (' + pcEarly.size +
         ' PCs in the first 20 cycles; ' + pcsSlow.size + ' shown in 1.5 s)', pcEarly.size >= 6 && pcsSlow.size >= 2);
-      win.setRunPace('max');
-      win.setClkDivBits(5);
-      win.setHdlTrace(true);
+      win.rvsimTest.setRunPace('max');
+      win.rvsimTest.setClkDivBits(5);
+      win.rvsimTest.setHdlTrace(true);
 
       await fresh();
-      win.setHdlDumpVcd(true);
-      win.setHdlWaveTop(true);
-      win.setHdlCycles(20000);
-      await win.runHdlSimulation();
-      const wv = win.getHdlLastVcd(), wa = archOf(win.getHdlTrace());
-      win.hdlDiscardTrace();
-      await win.hdlBuildTrace(20000, { quiet: true });
+      win.rvsimTest.setHdlDumpVcd(true);
+      win.rvsimTest.setHdlWaveTop(true);
+      win.rvsimTest.setHdlCycles(20000);
+      await win.rvsimTest.runHdlSimulation();
+      const wv = win.rvsimTest.getHdlLastVcd(), wa = archOf(win.rvsimTest.getHdlTrace());
+      win.rvsimTest.hdlDiscardTrace();
+      await win.rvsimTest.hdlBuildTrace(20000, { quiet: true });
       check('With the waveform on, a run in chunks records the waveform and recording one run would',
-        wa === archOf(win.getHdlTrace()) && vcdSame(win, wv, win.getHdlLastVcd()));
+        wa === archOf(win.rvsimTest.getHdlTrace()) && vcdSame(win, wv, win.rvsimTest.getHdlLastVcd()));
 
       // A longer run keeps only about the last 50,000 cycles of the
       // waveform, and what it keeps is what a run from reset records there.
       // What the page shows while it runs is carried on from one chunk to the
       // next; it must be what showing that point from scratch shows.
       await fresh();
-      win.setHdlCycles(90000);
+      win.rvsimTest.setHdlCycles(90000);
       const seen = [];
-      const r5 = win.runHdlSimulation();
+      const r5 = win.rvsimTest.runHdlSimulation();
       await until(() => {
-        const t = win.getHdlTrace();
-        if (t && win.getHdlIndex() > 0 && t.budget > 25000 * (seen.length + 1))
-          seen.push({ i: win.getHdlIndex(), regs: Array.from(win.getRegs()).join(), led: win.getLedState() });
+        const t = win.rvsimTest.getHdlTrace();
+        if (t && win.rvsimTest.getHdlIndex() > 0 && t.budget > 25000 * (seen.length + 1))
+          seen.push({ i: win.rvsimTest.getHdlIndex(), regs: Array.from(win.rvsimTest.getRegs()).join(), led: win.rvsimTest.getLedState() });
         return seen.length >= 3;
       }, 120000);
       await r5;
-      const again = seen.map(s => { win.hdlSeek(s.i); return Array.from(win.getRegs()).join() === s.regs && win.getLedState() === s.led; });
+      const again = seen.map(s => { win.rvsimTest.hdlSeek(s.i); return Array.from(win.rvsimTest.getRegs()).join() === s.regs && win.rvsimTest.getLedState() === s.led; });
       check('What it shows while it runs is that point of the recording (' + seen.map(s => s.i).join(', ') + ')',
         seen.length === 3 && again.every(Boolean));
       const span = v => {
-        const p = win.parseVcd(v), tick = win.waveTicksPerCycle(p);
+        const p = win.rvsimTest.parseVcd(v), tick = win.rvsimTest.waveTicksPerCycle(p);
         const at = +/\$enddefinitions[\s\S]*?^#(\d+)$/m.exec(v)[1];
         return { p, at, cycles: (p.endTime - at) / tick };
       };
-      const ch = span(win.getHdlLastVcd());
-      win.hdlDiscardTrace();
-      await win.hdlBuildTrace(90000, { quiet: true });
-      const rs = span(win.getHdlLastVcd());
+      const ch = span(win.rvsimTest.getHdlLastVcd());
+      win.rvsimTest.hdlDiscardTrace();
+      await win.rvsimTest.hdlBuildTrace(90000, { quiet: true });
+      const rs = span(win.rvsimTest.getHdlLastVcd());
       const from = Math.max(ch.at, rs.at);
       const tailOf = (p, id) => {
         const c = p.changes.get(id) || { times: [], values: [] };
@@ -505,7 +505,7 @@ setTimeout(async () => {
         ch.cycles >= 50000 && ch.cycles <= 62500 && rs.cycles >= 50000 && rs.cycles <= 62500);
       check('…the same as a run from reset over the cycles both keep',
         ch.p.vars.length === rs.p.vars.length && ch.p.vars.every(v => tailOf(ch.p, v.id) === tailOf(rs.p, v.id)));
-      win.setHdlWaveTop(false);
+      win.rvsimTest.setHdlWaveTop(false);
     }
 
     fs.rmSync(dir, { recursive: true, force: true });

@@ -20,39 +20,58 @@ cd riscv_simulator_tests && npm install
 ```
 
 ### 2. Rebuilding the CodeMirror bundle (optional)
-`npm run build:cm6` at the repository root rebuilds `cm6_bundle.min.js` from `cm6_entry.js`, using `esbuild` and the `@codemirror/*` and `@lezer/highlight` versions pinned in the root `package.json` (`npm install` there first). The bundle is committed, so the tests do not need them.
+`npm run build:cm6` at the repository root rebuilds `cm6_bundle.min.js` from `cm6_entry.js`, using `esbuild` and the `@codemirror/*` and `@lezer/highlight` versions pinned in the root `package.json` (`npm install` there first). The bundle is committed, so it need not be rebuilt for tests. Root dependencies are still required to bundle the TypeScript/Svelte application.
 
 ---
 
 ## 📋 Quick Test Commands
 
 ```bash
-# 1. Install dependencies (first time only)
-cd riscv_simulator_tests && npm install
+# 1. Install dependencies from the repository root
+npm install
+npm --prefix riscv_simulator_tests install
+cd riscv_simulator_tests
 
-# 2. Run everything (all 18 suites, sequentially)
+# 2. Run the default suites sequentially
 npm test
 # or from the repo root:
 npm --prefix riscv_simulator_tests test
 
 # 3. Run one suite
 npm run test:hdl          # or any other script in package.json
-node riscv_simulator_tests/test_hdl_mode.js
+node test_hdl_mode.js
 ```
 
-Every suite in this directory is wired into `npm test` except four that need something
-it cannot assume, run on their own:
+`npm test` runs 36 suites. Seven additional suites have separate commands for their
+browser, native-tool or network prerequisites:
 
 ```bash
 npm run test:native    # test_hdl_native.js: Rust and a native Icarus build (see desktop/README.md)
-npm run test:folder    # test_hdl_folder_browser.js: Chrome
-npm run test:desktop   # test_desktop_app.js: the built app, tauri-driver and WebDriver; opens a window
+npm run test:folder    # test_hdl_folder_browser.js: Chrome and processor RTL
+npm run test:state     # test_state_consistency.js: Chrome, Godbolt access and processor RTL
+npm run test:offline-engines   # test_offline_engines.js: Chrome/Chromium
+npm run test:rendering-browser # test_rendering_browser.js: Chrome/Chromium
+npm run test:desktop   # test_desktop_app.js: a test-enabled app (npm run desktop:build:test), tauri-driver and WebDriver; opens a window
 npm run test:verilator # test_verilator.js: native Icarus and Verilator builds, and a C++ compiler
 ```
 
-What each checks is in §12 of the specs. Each suite builds the page from `src/` in memory
+Browser suites accept `CHROME_PATH` for a Chrome/Chromium executable; otherwise
+`CHROME_CHANNEL` selects an installed Playwright channel.
+
+What each checks is in §12 of the specs. Page integration suites build from `src/` in memory
 (`page.js`), so there is no build to run first; `RVSIM_TEST_MINIFIED=1` tests the minified
 build. The root `package.json` provides esbuild and Svelte for it (`npm install` there once).
+
+Test pages explicitly request `testApi: true` from `tools/page.js`. Inspection and test
+fixtures live under `window.rvsimTest`; production builds expose no simulator globals.
+The API is an explicit list in `src/ts/testing/api.ts`, so adding an export to a module
+does not change the test interface. The desktop suite requires `npm run desktop:build:test`;
+normal desktop builds omit inspection.
+
+The default suite includes `test_machine_host.js` (browser-free syscall input),
+`test_multicycle_timing.js` (configured FP and integer costs through Step/Back), and
+`test_application_boundaries.js` (startup, production API isolation, DOM lookup contracts
+and CodeMirror undo/redo).
 
 `npm test` also includes `test_fp_rounding.js` (all static rounding modes,
 ties, subnormals, overflow and fused arithmetic) and `test_compile_races.js`
@@ -83,7 +102,7 @@ and queued console output in Chrome/Chromium (`CHROME_PATH` is supported).
 ### 1. `test_comprehensive_suite.js` — End-to-End System & Peripheral Integration Test
 - **Purpose**: Validates full system integration across all layers of the simulator (CodeMirror 6 editor, assembler, CPU execution engine, stepping, Find & Replace, read-only memory protection, and Nexys 4 FPGA Board MMIO peripherals).
 - **Test Scenarios & Assertions**:
-  1. **Editor Proxy Facade**: Verifies bidirectional synchronization between `window.editor.value`, `selectionStart`, `selectionEnd`, and CodeMirror 6's document state.
+  1. **Editor Proxy Facade**: Verifies bidirectional synchronization between `window.rvsimTest.editor.value`, `selectionStart`, `selectionEnd`, and CodeMirror 6's document state.
   2. **In-Line Tab Precision**: Verifies pressing `Tab` at a collapsed cursor inserts a literal `\t` without auto-indenting or shifting the line.
   3. **Breakpoint Gutter & Snapping**: Tests setting a breakpoint on non-instruction lines (comments/directives) and verifies automatic snapping to line 5 (`li x1, 10`).
   4. **Two-Pass Assembler**: Confirms assembly of the `basic` example produces valid machine code with 0 errors.
@@ -192,22 +211,22 @@ and queued console output in Chrome/Chromium (`CHROME_PATH` is supported).
   - **Word mode** renders one whole 8-digit little-endian hex word per 4-byte chunk; **Byte mode** renders separate space-separated hex bytes in memory order.
   - **Binary mode** groups the 8 digits of each byte together and separates bytes with **spaces in Byte mode** and **underscores in Word mode** (so a byte's digits are never split across rows).
   - The toolbar **`LSB to the left` / `LSB to the right`** hint updates with the active mode.
-  - The `Byte`/`Word` toggle buttons stay in sync, and the CSS no longer forces mid-byte wrapping.
+  - The `Byte`/`Word` toggle buttons stay in sync, and bytes remain unbroken across lines.
 - **Run Command**: `node riscv_simulator_tests/test_disassembly_machine_code.js`
 
 ---
 
-### 16. `test_instruction_semantics.js` — Instruction Execution Semantics (136 cases)
+### 16. `test_instruction_semantics.js` — Instruction Execution Semantics
 - **Purpose**: For every instruction, run it and check the answer. `test_all_instructions_v2.js` only proves a long program assembles without errors; this one proves the result is right, which exercises **encoder → machine code → decoder → execution** end to end. The encoder and the interpreter are separate code paths, so a mistake in either shows up as a wrong number.
 - **Covers**: all of RV32I (register-register, register-immediate, the upper-immediate pair, every load and store width with its sign- or zero-extension, all six branches, `jal`/`jalr`/`call`/`ret`), the M extension including division by zero and the sign of `rem`, `x0` semantics, and the pseudo-instructions.
 - **Expected values are worked out from the RISC-V spec**, not read off the simulator — a check that agrees with the implementation by construction tests nothing.
-- **Boundary cases are deliberate.** The suite was mutation-tested: 12 seeded faults (`SRAI` made logical, `SLTI`'s `<` made `<=`, `BGE`'s `>=` made `>`, `SUB` encoded with `ADD`'s funct7, `XORI` as `ORI`, `BLTU` as `BLT`, `LHU` sign-extending, `mv`/`neg`/`snez`/`sgtz`/`seqz` expansions corrupted). Two initially slipped through — `SLTI` and `seqz`, both because no case sat on the boundary — and cases were added until all 12 were caught.
+- **Boundary coverage**: equal operands, zero, signed/unsigned extremes and sign extension distinguish comparison, shift, load and pseudo-instruction semantics. Seeded encoder and execution faults verify that these cases detect incorrect results.
 - **Run Command**: `npm run test:semantics`
 
 ---
 
-### 17. `test_hdl_mode.js` — HDL Simulation Mode, End to End (159 assertions)
-- **Purpose**: The only suite that drives real external tooling. It loads the page, assembles through the normal assembler, asks the page for the artefacts it would hand to Icarus (the generated testbench, the memory images, the stimulus files), then runs the **real** Icarus/WASM pipeline over the unmodified `RV/*.v` sources.
+### 17. `test_hdl_mode.js` — HDL Simulation Mode, End to End
+- **Purpose**: Exercises the HDL engine with real external tooling. It loads the page, assembles through the normal assembler, asks the page for the artefacts it would hand to Icarus (the generated testbench, the memory images, the stimulus files), then runs the **real** Icarus/WASM pipeline over the unmodified `RV/*.v` sources.
 - **Covers**: settings layout, engine toggle, register-file discovery (including after the module, instance and array are all renamed), synthesis lint, post-synthesis plumbing, compiler-setting invalidation, the program-independent testbench, the memory depths an example declares (a program too big for the loaded Wrapper is refused rather than half-loaded, and the Wrapper shipped with the prebuilt processor is sized to fit while an uploaded one is left alone), MMIO timing in both directions, breakpoints and Resume, `UART_RX_valid` behaviour, and Statement Stepping through the recording.
 - **Requires**: a processor's RTL, from the folder `RVSIM_CORE_DIR` names (see `core_dir.js`); without one the suite skips.
 - **Run Command**: `npm run test:hdl`
@@ -224,20 +243,20 @@ and queued console output in Chrome/Chromium (`CHROME_PATH` is supported).
 ---
 
 ### 19. `test_mmio_editability_and_content_column.js` — MMIO Read-Only Enforcement & the Content Column
-- **Purpose**: Regression coverage for three related Memory/Registers panel fixes: (a) a read-only MMIO register (DIP, PB, ...) is not editable in the Memory view and a write to one — from a program or from the view — is ignored, matching real hardware, with `UART_RX` staying editable as a deliberate exception (injects a byte into the RX queue rather than being a real register write); (b) an MMIO edit is visible immediately because `initPeripherals()` now runs once at boot instead of only the first time the Peripherals tab is opened, so `updatePeripherals()` always has real DOM to update; (c) the Memory panel's third column reads `Content (ASCII)` in Byte mode and `Content (DEC)` in Word mode, each with a signed/unsigned switch in the header (the Registers panel's `Content (Dec)` column has the same switch).
+- **Purpose**: Checks read-only MMIO enforcement in program writes and memory edits, the deliberate `UART_RX` edit exception for injecting input, immediate peripheral display updates without visiting the Peripherals tab, and Byte/Word content columns with signed/unsigned display controls.
 - **Covers**: Peripherals DOM existing right after boot with no tab visit; a WO write (LED) sticking and showing on the DOM immediately; RO writes (DIP, PB) being no-ops; `MMIO_REGISTERS`/`isMMIOReadOnlyAddr()`/`mmioRegisterAt()` classifying every register correctly, `UART_RX` included; read-only MMIO byte cells rendering non-`contenteditable`; the Content column's label and sign-toggle visibility tracking Byte/Word mode; an MMIO register's name/access rendering as a label above its cell instead of after the row with its address; the sign toggle changing the rendered value in both the Memory and Registers panels.
 - **Run Command**: `npm run test:mmio`
 
 ---
 
-### 20. `test_memory_row_granularity_and_shortcuts.js` — One Word Per Row, Label Colons & New Keyboard Shortcuts
-- **Purpose**: Regression coverage for four related fixes: (a) the Memory panel renders exactly one 32-bit word per row (never two), in both Byte and Word mode and in every region including Stack, so a narrow-panel wrap can only ever separate a row's own Hex cell from its own Content cell, never from another word's; (b) a label above a memory row — a code/data symbol or an MMIO register's name — now carries a trailing `:`, matching how a label reads in the program itself; (c) the centre push button responds to `ArrowDown` rather than `ArrowUp` (←/↓/→ share a row on most keyboards); (d) a new keyboard shortcut for the accelerometer — hold X/Y/Z/T, then ←/→ nudges that axis (T = temperature), clamped to its slider's range, and releasing the letter hands ←/→ back to the push buttons.
+### 20. `test_memory_row_granularity_and_shortcuts.js` — Memory Rows, Labels & Keyboard Shortcuts
+- **Purpose**: Checks one 32-bit word per memory row in Byte and Word mode, including Stack; trailing colons on labels; J/K/L push-button controls; and X/Y/Z/T plus comma/period for accelerometer and temperature adjustments. Arrow keys retain their Step/Back behavior.
 - **Covers**: address rows stepping by exactly 4 bytes (not 8) in Code, and decreasing by 4 bytes in Stack; exactly one `.word-cell` / `.mem-row-bytes` group per row; a code label and an MMIO register label both rendering with a trailing `:`; J, K and L pressing BTNL, BTNC and BTNR while held, and the arrow keys pressing none; holding X (or T) and pressing `,`/`.` changing `accel.x`/`accel.temp` by ±5 without stepping, and releasing the letter ending it; the axis shortcut clamping at the slider's max; `→` stepping and `←` stepping back.
 - **Run Command**: `npm run test:memory-rows`
 
 ---
 
-### 21. `test_m_extension.js` — RV32M, Three Ways (21 assertions)
+### 21. `test_m_extension.js` — RV32M, Three Ways
 - **Purpose**: `MCycle.v` against the JS engine, and both against a reference computed here with BigInt. A generated straight-line program runs all eight M instructions over six awkward operand pairs — mixed signs, `-2**31 / -1`, a product that needs the full 64 bits, division by zero — storing every result to its own word of data memory. The three sets of stored words are then compared. Agreement between the two engines is what the processor must preserve; the BigInt reference is there so that both agreeing on something wrong still fails.
 - **Covers**: the M encodings coming out of the assembler; the program fitting the Wrapper's 128-word IROM (silent truncation of the IROM image is what a too-long program looks like from the hardware side, so it fails on the length instead); all 48 results on the JS engine, on `RV/*.v` through the real Icarus/WASM pipeline, and against the reference; the stall — no PC executed twice in a row, one write-back per M instruction rather than one per cycle, and a signed multiply taking 65 cycles; and section [5], `examples/hdl/RV_reference.v`, which is generated from those same sources and so goes stale silently if `RV/` changes and nobody reruns `examples/hdl/build_reference_core.sh` — it is checked for its stripped names, for `RegBank` surviving the flattening (`dut.RV1.RegFile1.RegBank`), and for running the same program to the same results.
 - **Note**: register writes are found by shadow-comparing the array, so a write of the value already in the register is invisible. The write count is compared against the results that actually change `x3`, not against all of them.
@@ -262,38 +281,26 @@ Every example but `dip_led` / `dip_led_c` lives outside the page entirely, in
 selected. The **menu itself** is data too: `index.txt` holds one markdown-style table
 (`| key | lang | label | file | irom | dmem | description |`), fetched and parsed at page load
 into the dropdown, the file each key maps to, and the two memory depths that key needs —
-which set the Linker segment sizes when the example is selected. Plain `.txt`, not `.md` — a static site
-generator hosting this repo tends to render `.md` through its own Markdown pipeline instead of
-serving it verbatim, which broke this fetch. jsdom has no `fetch`, so two shims stand in for
-both of these:
+which set the Linker segment sizes when the example is selected. The `.txt` extension lets
+static site generators serve the table verbatim. jsdom has no built-in `fetch`, so two
+shims supply example files and cached compiler responses:
 
 - **`examples_fetch.js`**: `installExamplesFetch(win)` patches `window.fetch` to serve
-  `examples/asm/*`, `examples/c/*` and the two `index.txt` files straight off disk, so
+  `examples/asm/*`, `examples/c/*`, `examples/hdl/*` and `examples/index.txt` from disk, so
   `win.loadExample(name)` and the menu itself work under test exactly as they would over
   `http://`.
 
-  **This must be installed inside `beforeParse`, not after `new JSDOM()` returns.** The
-  page's own top-level script calls `fetch('examples/*/index.txt')` immediately as it loads,
-  which — with `runScripts: 'dangerously'` — happens *synchronously inside the `new JSDOM()`
-  call itself*, before any code after it (`const win = dom.window; installExamplesFetch(win);`)
-  gets to run. Installed there, that first fetch throws, the menu silently falls back to its
-  two-entry default (`dip_led` / `dip_led_c` only), and every `loadExample()` call for
-  anything else 404s — this broke six suites the first time (menu data race, not a flaky
-  test), fixed by moving the call inside `beforeParse(window) { ...; installExamplesFetch(window); }`.
-  `dip_led` / `dip_led_c` need no shim and no `await` either way — they are still baked
-  into the page.
-- **`godbolt_cache.json` / `godbolt_cache_dip_led.json` / `godbolt_cache.js`**: Godbolt's
-  compiler output for the eleven C examples, captured once, so C mode's live-compile path —
-  also unreachable under jsdom — doesn't have to run under test. `dip_led_c`'s entry lives in
-  its own file, `godbolt_cache_dip_led.json`, separate from the other ten in
-  `godbolt_cache.json` — it is the one C example baked into the page rather than fetched, so
-  its cache entry isn't tied to the same "one file per fetched example" set as the rest.
-  `godbolt_cache.js` merges both into one lookup table. `installGodboltCache(win)` feeds the
-  captured output in through the page's `window.__mockGodboltResponse` hook, matching the
-  incoming source against `examples/c/*.c` read fresh off disk, and is keyed by **filename**,
-  not example name, since that is the only identity the page and the test both still agree on
-  now that `window.cExamples` is gone. **After editing a C example, refresh its entry**, or
-  its suite runs against stale assembly: POST `examples/c/<file>.c` to
+  **Install inside `beforeParse`.** Startup requests `examples/index.txt` while jsdom
+  executes the page script, before `new JSDOM()` returns. Installing the shim first
+  lets that initial request populate the complete menu. The two built-in examples,
+  `dip_led` and `dip_led_c`, require no source fetch.
+- **`godbolt_cache.json` / `godbolt_cache_dip_led.json` / `godbolt_cache.js`**: Cached
+  compiler responses for the C examples let tests run without Godbolt access.
+  `godbolt_cache.js` merges both JSON files into one lookup table.
+  `installGodboltCache(win)` supplies `window.__mockGodboltResponse`, matching the incoming
+  source against `examples/c/*.c` read from disk. Entries are keyed by **filename**.
+  **After editing a C example, refresh its entry**, or its suite runs against stale
+  assembly: POST `examples/c/<file>.c` to
   `https://godbolt.org/api/compiler/rv32-cclang2010/compile` and store the response under
   that filename — in `godbolt_cache.json`, or in `godbolt_cache_dip_led.json` if the file is
   `DIP_to_LED.c`. This is *only* for compiling a C example, not for loading its source —

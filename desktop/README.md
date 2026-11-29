@@ -95,7 +95,7 @@ From `riscv_simulator_tests/`:
 ```bash
 node test_hdl_native.js     # native Icarus against the WASM build, through the page
 node test_verilator.js      # Verilator through the page, against Icarus
-node test_desktop_app.js    # the built app, through tauri-driver; opens a window
+node test_desktop_app.js    # npm run desktop:build:test first; tauri-driver opens a window
 ```
 
 The first two run the engine through `rvnative-bridge`, which they build with cargo.

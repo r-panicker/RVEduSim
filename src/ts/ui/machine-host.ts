@@ -1,11 +1,9 @@
-// Connects the machine (src/ts/machine) to the page: its messages go to the
-// console, and the panels redraw when it says what has changed. Installed
-// before anything runs; each call goes through the page's function by name
-// at the time, so a function another file wraps is the wrapped one.
+// Installs the machine's browser callbacks before execution starts: logging,
+// peripheral display updates, input dialogs and source-line lookup.
 
 import { setMachineHost } from '../machine/host';
 import { pipeReset } from '../machine/pipeline';
-import { log } from './editor';
+import { log } from './console';
 import { sourceLineForPc, uartClockTick } from './execution';
 import { notePeripheralUse, refreshPeriphPanel, renderUartTerminal, updateOledCanvas, updatePeripherals } from './peripherals';
 

@@ -4,4 +4,4 @@
 const { inlinePage } = require('../tools/page');
 
 let cached = null;
-exports.html = () => cached || (cached = inlinePage({ minify: process.env.RVSIM_TEST_MINIFIED === '1' }));
+exports.html = () => cached || (cached = inlinePage({ testApi: true, minify: process.env.RVSIM_TEST_MINIFIED === '1' }));

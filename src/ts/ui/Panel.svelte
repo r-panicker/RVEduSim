@@ -38,7 +38,7 @@
   class:panel-mobile-active={p.mode === 'mobile'} class:focused={focused && p.mode === 'floating'}
   style:flex={p.flex} style:height={p.rect ? p.rect.h + 'px' : p.height}
   style:left={p.rect && p.rect.x + 'px'} style:top={p.rect && p.rect.y + 'px'} style:width={p.rect && p.rect.w + 'px'}>
-  <div class="panel-hdr" onpointerdown={e => onFloatDragStart(e, p.name)} onpointermove={onFloatDragMove}
+  <div class="panel-hdr" role="group" aria-label="{p.label} panel controls" onpointerdown={e => onFloatDragStart(e, p.name)} onpointermove={onFloatDragMove}
     onpointerup={onFloatDragEnd} onpointercancel={onFloatDragEnd}>
     <span class="panel-hdr-title">{p.label}</span>
     <span class="panel-hdr-actions">

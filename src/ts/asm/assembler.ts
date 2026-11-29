@@ -1,10 +1,10 @@
 // The two-pass assembler, operand-count checks and the instruction
 // encoder, plus the helpers that render the Native instruction column.
 
-import { checkPseudoArity, INSTRUCTIONS, PSEUDO_INSTRUCTIONS, REG_NAMES } from '../isa/instructions';
 import type { InstrDef } from '../isa/instructions';
+import { checkPseudoArity, INSTRUCTIONS, PSEUDO_INSTRUCTIONS, REG_NAMES } from '../isa/instructions';
 import { layout, program, type MachineLine } from '../machine/state';
-import { badRegOperand, parseFReg, parseImm, parseMemOp, parseReg, sext } from './operands';
+import { badRegOperand, parseFReg, parseImm, parseMemOp, parseReg } from './operands';
 
 // An immediate as the encoding holds it, for the Native column's popover.
 export interface ImmInfo {
