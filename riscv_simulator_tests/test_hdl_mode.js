@@ -240,6 +240,7 @@ setTimeout(async () => {
     check('Fastest turns the waveform and the trace off, visibly',
       v('hdlDetail').value === 'fastest' && !v('hdlTrace').checked && !v('hdlVcd').checked);
     check('…and hides the waveform\'s own settings with it', v('hdlWaveScopeRow').style.display === 'none');
+    win.flushViews(); // Detail's diagnostic message is rendered on the next frame.
     check('…and the console says what it changed',
       [...doc.querySelectorAll('#console div')].some(d => /Detail: Fastest - waveform off, architectural trace off/.test(d.textContent)));
     win.setHdlDumpVcd(true);

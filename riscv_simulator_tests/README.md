@@ -65,6 +65,17 @@ It needs Chrome/Chromium; `CHROME_PATH` can name its executable. No private
 RTL is required. The Stack byte/word display and edit round trip are covered
 by `test_memory_row_granularity_and_shortcuts.js`.
 
+`npm test` includes `test_view_batching.js`: nested and throwing action
+batches, post-render read/write ordering, deferred console output, Clear,
+5,000-message retention and export, and memory-width cache invalidation.
+Console models update immediately; callers needing its DOM before the next
+frame can call `flushViews()`. Step/Back and other batched actions flush
+before returning. Async work starts a new batch after each awaited boundary.
+
+`npm run test:rendering-browser` checks actual Step/Back autoscroll, input
+focus, byte/word and font changes, viewport resizing, mobile transitions,
+and queued console output in Chrome/Chromium (`CHROME_PATH` is supported).
+
 ---
 
 ## 📂 Detailed File-by-File Documentation

@@ -13,13 +13,14 @@ import { oledBlankPage, oledNotePixelWrite, oledPanelCol, oledPresent } from '..
 import { capturePeriphState, restorePeriphState } from '../machine/peripherals';
 import { loadProgram } from '../machine/reset';
 import { board, cpu, layout, oled, program, run, uart } from '../machine/state';
-import { updateDisassembly, updateMachineCode } from '../ui/disassembly';
+import { updateDisassembly } from '../ui/disassembly';
 import { highlightCurrentLine, sourceLineForPc, updateStats } from '../ui/execution';
 import { updateMemoryView } from '../ui/memory-register-views';
 import { updateRegisters } from '../ui/panels';
 import { renderUartTerminal, updateOledCanvas, updatePeripherals } from '../ui/peripherals';
 import { updateToolbarButtonStates } from '../ui/run-control';
 import { updateWaveView } from '../ui/waveform';
+import { batchViews } from '../ui/views.svelte';
 export function hdlResetPeripheralState() {
   board.leds = 0;
   board.sevseg = '00000000';
@@ -179,6 +180,10 @@ export function hdlPreShown() {
 // light: only what a running simulation shows (peripherals, stats, the
 // waveform), not the line, registers and memory, which catch up when it stops.
 export function hdlSeek(idx: number, forward?: boolean | undefined, light?: boolean | undefined) {
+  return batchViews(() => hdlSeekNow(idx, forward, light));
+}
+
+function hdlSeekNow(idx: number, forward?: boolean, light?: boolean) {
   if (!hdlRec.trace) return;
   const steps = hdlRec.trace.steps;
   idx = Math.max(0, Math.min(idx, steps.length));
@@ -252,7 +257,6 @@ export function hdlSeek(idx: number, forward?: boolean | undefined, light?: bool
     highlightCurrentLine();
     updateRegisters();
     updateMemoryView();
-    updateMachineCode();
     updateDisassembly();
   }
   updateStats();

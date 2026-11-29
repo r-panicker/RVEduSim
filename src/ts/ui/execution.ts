@@ -16,7 +16,7 @@ import { DEFAULT_BASE, DEFAULT_DATA_BASE } from '../machine/memory-map';
 import { PIPE_BP_DEFAULT, PIPE_HAZ_DEFAULT, pipeline } from '../machine/pipeline';
 import { cpu, layout, program, run, uart, ui, type CycleConfig, type MachineLine, type PlacedLine } from '../machine/state';
 import { uartTickDelivery } from '../machine/uart';
-import { updateDisassembly, updateMachineCode } from './disassembly';
+import { updateDisassembly } from './disassembly';
 import { RISCV_INSTRUCTIONS_SET, editor, log, setExecLineEffect, setPipeStagesEffect, setStatus } from './editor';
 import { editorState } from './editor-state';
 import { exampleDepths, invalidateCompiledProgram } from './examples-language';
@@ -647,7 +647,6 @@ export function prepareAssembly() {
     }
     if (hasError) {
       setStatus('Assembly failed — see errors below', 'error');
-      updateMachineCode();
       updateDisassembly();
       return null;
     }

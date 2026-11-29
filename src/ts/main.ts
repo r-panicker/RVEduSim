@@ -64,6 +64,7 @@ import * as uiPipelineControls from './ui/pipeline-controls';
 import * as uiRunControl from './ui/run-control';
 import * as uiSettingsStore from './ui/settings-store';
 import * as uiToolbarState from './ui/toolbar-state';
+import * as uiViews from './ui/views.svelte';
 import * as uiWaveform from './ui/waveform';
 import { mountComponents } from './ui/mount';
 
@@ -128,6 +129,7 @@ const modules: Record<string, unknown>[] = [
   uiRunControl,
   uiSettingsStore,
   uiToolbarState,
+  uiViews,
   uiWaveform,
 ];
 

@@ -75,6 +75,10 @@ Settings returns all of them to the defaults.
   store to it. Writing to `UART RX` queues a received character.
 - The Locals panel locates C local variables from the stack layout rather than from debug
   information, and may occasionally be inaccurate.
+- The diagnostic console keeps the latest 5,000 messages. When older messages are
+  discarded, a notice shows how many were removed; **Save retained log** downloads the
+  messages still available. Loading or assembling a program clears this console.
+  This limit does not apply to the board's UART terminal.
 
 ## 2. Microarchitecture models (JavaScript mode)
 

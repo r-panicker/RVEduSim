@@ -8,7 +8,7 @@ import { compilerConfig } from '../c/state';
 import { cancelCCompilation } from '../c/compile';
 import { redraw } from './views.svelte';
 import { setPageMode } from './page-layout';
-import { updateDisassembly, updateMachineCode } from './disassembly';
+import { updateDisassembly } from './disassembly';
 import { cLanguage, clearLog, editor, editorHistory, log, riscvLanguage, setStatus } from './editor';
 import { editorState } from './editor-state';
 import { applyExampleMemoryConfig, hideExecMarker, updateStats } from './execution';
@@ -168,8 +168,7 @@ export function invalidateCompiledProgram(what: string) {
   run.currentLine = -1;
   run.finished = false;
   if (typeof hideExecMarker === 'function') hideExecMarker();
-  updateRegisters(); updateMemoryView(); updateDisassembly();
-  updateMachineCode(); updateStats(); updatePeripherals();
+  updateRegisters(); updateMemoryView(); updateDisassembly(); updateStats(); updatePeripherals();
   updateToolbarButtonStates();
   if (hadProgram) {
     log(what + ' changed — the program was cleared. ' +

@@ -9,7 +9,7 @@ import { PDP_COLOUR } from './datapath';
 import { editor, setStatus } from './editor';
 import { editorState } from './editor-state';
 import { applyPanelColLayout, panelFindActive, panelFindMatch, setPanelFindCount } from './panels';
-import { redraw } from './views.svelte';
+import { afterViewFlush, redraw } from './views.svelte';
 import { byId, targetEl } from './dom';
 export function updateMachineCode() {
   updateDisassembly();
@@ -201,7 +201,10 @@ export function updateDisassembly() {
   redraw('disassembly');
   setPanelFindCount('disassembly', shown, built);
   applyPanelColLayout('disassembly');
+  afterViewFlush('disassembly-scroll', scrollDisassemblyToCurrent);
+}
 
+function scrollDisassemblyToCurrent() {
   // Autoscroll active execution instruction into view while the Disassembly panel is shown
   const tabDisasm = byId('tab-disassembly');
   const disasmShown = tabDisasm &&

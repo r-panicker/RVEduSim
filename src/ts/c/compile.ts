@@ -6,7 +6,7 @@ import { parseImm } from '../asm/operands';
 import { compilerConfig, cProgram, type CLocalVar } from './state';
 import { loadProgram } from '../machine/reset';
 import { layout, program, run, type MachineLine } from '../machine/state';
-import { updateDisassembly, updateMachineCode } from '../ui/disassembly';
+import { updateDisassembly } from '../ui/disassembly';
 import { editor, log, setStatus } from '../ui/editor';
 import { editorState } from '../ui/editor-state';
 import { highlightCurrentLine, updateStats } from '../ui/execution';
@@ -487,7 +487,6 @@ export async function compileAndAssembleC(cSourceText?: string) {
   buildCVariableLocations(source, mc);
 
   loadProgram(mc);
-  updateMachineCode();
   updateDisassembly();
   updateMemoryView();
   updateMemSubTabs();

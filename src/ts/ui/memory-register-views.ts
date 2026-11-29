@@ -6,7 +6,7 @@ import { getMemByte, isMMIOAddr, readMem, writeMem } from '../machine/memory';
 import { mmioReadOnlyMessage, mmioRegisterAt } from '../machine/mmio';
 import { cpu, layout, memory, program, ui } from '../machine/state';
 import { setStatus } from './editor';
-import { REPLAYED_STATE_TITLE, TEXT_RO_TITLE, applyPanelColLayout, bumpRegEditGen, escapeHtml, measureMemHexNatural, panelFindMatch, setPanelFindCount, stateIsReplayed, updateRegisters } from './panels';
+import { REPLAYED_STATE_TITLE, TEXT_RO_TITLE, applyPanelColLayout, bumpRegEditGen, escapeHtml, panelFindMatch, setPanelFindCount, stateIsReplayed, updateRegisters } from './panels';
 import { closeEditPopup, openEditPopup } from './edit-popup';
 import { redraw } from './views.svelte';
 import { updatePeripherals } from './peripherals';
@@ -182,10 +182,7 @@ export function updateMemoryView() {
   memModel = { rows: out, wordMode, signed: memDecSigned, segment: ui.memSegment, editable: memEditableNote() };
   redraw('memory');
   setPanelFindCount('memory', out.length, built);
-  // Re-measure the hex data's natural width (it changes with the
-  // Byte/Word mode) so the Hex column's drag floor stays honest, then
-  // re-run the layout against it.
-  measureMemHexNatural();
+  // Layout reads happen after rendering; natural width is cached by mode.
   applyPanelColLayout('memory');
 }
 

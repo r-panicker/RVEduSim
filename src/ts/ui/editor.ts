@@ -7,15 +7,15 @@ import { readMem, readMemSigned } from '../machine/memory';
 import { initializeState } from '../machine/reset';
 import { cpu, program, run, stepHistory } from '../machine/state';
 import { PDP_COLOUR } from './datapath';
-import { updateDisassembly, updateMachineCode } from './disassembly';
+import { updateDisassembly } from './disassembly';
 import { editorState } from './editor-state';
-import { hideExecMarker, toggleBreakpoint, updateStats } from './execution';
+import { downloadTextFile, hideExecMarker, toggleBreakpoint, updateStats } from './execution';
 import { updateMemoryView } from './memory-register-views';
 import { RISCV_AUTOCOMPLETE_DOCS, clampGridRowWidths, escapeHtml, extractEditorSymbols, getAssemblyLineContext, updateRegisters } from './panels';
 import { updateToolbarButtonStates } from './run-control';
 import { byId } from './dom';
 import { redrawToolbar, toolbar } from './toolbar-state';
-import { redraw } from './views.svelte';
+import { redraw, redrawDeferred } from './views.svelte';
 import { pageLayout, setDockWidth } from './page-layout';
 import type { StringStream, HighlightStyle } from '@codemirror/language';
 import type { EditorState, Extension, Line, RangeSet, SelectionRange, StateEffect, StateEffectType, StateField, Transaction } from '@codemirror/state';
@@ -983,15 +983,27 @@ export const editorHistory = {
 
 // What the console shows (Console.svelte), oldest first.
 export const consoleLines: { text: string | null; cls: string }[] = [];
+export const CONSOLE_LIMIT = 5000;
+export let consoleDropped = 0;
 
 export function log(msg: string | null, type = 'info') {
   consoleLines.push({ text: msg, cls: type });
-  redraw('console');
+  if (consoleLines.length > CONSOLE_LIMIT) {
+    consoleDropped += consoleLines.length - CONSOLE_LIMIT;
+    consoleLines.splice(0, consoleLines.length - CONSOLE_LIMIT);
+  }
+  redrawDeferred('console');
 }
 
 export function clearLog() {
   consoleLines.length = 0;
+  consoleDropped = 0;
   redraw('console');
+}
+
+export function saveConsoleLog() {
+  const note = consoleDropped ? `${consoleDropped} earlier messages were discarded.\n` : '';
+  downloadTextFile('rvedusim-console.log', note + consoleLines.map(line => line.text ?? '').join('\n'));
 }
 
 export function setStatus(msg: string | null, type = '') {
@@ -1015,7 +1027,6 @@ export function resetExecutionForSourceChange() {
   cpu.lastExecutedRd = -1;
   updateRegisters();
   updateMemoryView();
-  updateMachineCode();
   updateDisassembly();
   updateStats();
   hideExecMarker();

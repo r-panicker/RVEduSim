@@ -53,7 +53,9 @@ function check(name, ok) {
 }
 
 const WARN = /pixels were written after a present/;
-const consoleText = () => doc.getElementById('console').textContent;
+// hdlApplyPer() is an internal replay primitive; unlike Step/Seek it has
+// no action boundary. Render queued messages before inspecting its DOM.
+const consoleText = () => { win.flushViews(); return doc.getElementById('console').textContent; };
 function freshRun() {
   win.clearLog();
   win.eval('oledResetPages();');

@@ -18,7 +18,7 @@ import { pipeDone, pipeEvents, pipeRestore, pipeSnapshot, pipeStatementStep, pip
 import { initializeState, loadProgram } from '../machine/reset';
 import { accel, board, clock, cpu, layout, oled, program, run, stepHistory, uart, ui, type MachineLine } from '../machine/state';
 import { dpOnStateChange, updateFloatSteps } from './datapath';
-import { updateDisassembly, updateMachineCode } from './disassembly';
+import { updateDisassembly } from './disassembly';
 import { clearLog, editor, editorHistory, log, setStatus } from './editor';
 import { editorState } from './editor-state';
 import { executeOne, hideExecMarker, highlightCurrentLine, highlightFirstLine, prepareAssembly, refreshDownloadMenu, sourceLineForPc, updateStats } from './execution';
@@ -27,10 +27,11 @@ import { updateRegisters } from './panels';
 import { clearOledDisplay, resetPeriphFoldState, setUartStatusNote, updateOledCanvas, updatePeripherals } from './peripherals';
 import { byId } from './dom';
 import { redrawToolbar, toolbar } from './toolbar-state';
-import { redraw } from './views.svelte';
+import { batchViews, redraw } from './views.svelte';
 import { errorMessage } from '../errors';
 
-export function assembleOnly() {
+export function assembleOnly() { return batchViews(assembleOnlyNow); }
+function assembleOnlyNow() {
   hdlDiscardTrace();
   clearLog();
   if (editorState.language === 'c') {
@@ -46,7 +47,6 @@ export function assembleOnly() {
   const nInstr = countInstructions(mc);
   log(`Assembly successful. ${nInstr} instructions.`, 'success');
   loadProgram(mc);
-  updateMachineCode();
   updateDisassembly();
   updateMemoryView();
   updateMemSubTabs();
@@ -65,7 +65,8 @@ export function assembleOnly() {
   return mc;
 }
 
-export function stepOnce() {
+export function stepOnce() { return batchViews(stepOnceNow); }
+function stepOnceNow() {
   if (ui.engine === 'hdl') { hdlStepOnce(); return; }
   if (!program.assembled) {
     setStatus('Please assemble the program first (⚙ Assemble)', 'warn');
@@ -127,7 +128,7 @@ export function stepOnce() {
   if (stepHistory.entries.length > stepHistory.cap) stepHistory.entries.shift();
   if (fault) {
     log(`Error at PC 0x${prePc.toString(16)}: ${errorMessage(fault)}`, 'error');
-    updateRegisters(); updateMemoryView(); updateMachineCode(); updateDisassembly(); updateStats();
+    updateRegisters(); updateMemoryView(); updateDisassembly(); updateStats();
     updateToolbarButtonStates();
     return;
   }
@@ -135,7 +136,7 @@ export function stepOnce() {
   // not the one that just ran.
   run.currentLine = sourceLineForPc(cpu.pc);
   highlightCurrentLine();
-  updateRegisters(); updateMemoryView(); updateMachineCode(); updateDisassembly(); updateStats();
+  updateRegisters(); updateMemoryView(); updateDisassembly(); updateStats();
   if (pipeline.on && pipeSig) {
     const ev = pipeEvents(pipeSig);
     if (pipeDone()) {
@@ -163,7 +164,8 @@ export function stepOnce() {
   updateToolbarButtonStates();
 }
 
-export function stepBack() {
+export function stepBack() { return batchViews(stepBackNow); }
+function stepBackNow() {
   if (ui.engine === 'hdl') { hdlStepBack(); return; }
   if (run.running) return;
   if (!program.assembled) {
@@ -194,7 +196,7 @@ export function stepBack() {
   cpu.instructionCount = Math.max(0, cpu.instructionCount - st.instr);
   cpu.lastChangedReg = -1;
   highlightCurrentLine();
-  updateRegisters(); updateMemoryView(); updateMachineCode(); updateDisassembly(); updateStats();
+  updateRegisters(); updateMemoryView(); updateDisassembly(); updateStats();
   updatePeripherals(); updateOledCanvas();
   if (st.pipe) {
     setStatus(`Back to cycle ${cpu.totalCycles}`);
@@ -341,12 +343,12 @@ export function runProgram() {
     updateMemoryView();
     updateStats();
     highlightCurrentLine();
-    updateMachineCode();
     updateDisassembly();
     updateToolbarButtonStates();
   }
 
-  function runBatch() {
+  function runBatch() { return batchViews(runBatchNow); }
+  function runBatchNow() {
     if (!run.running) {
       finishRun('paused', count);
       return;
@@ -456,7 +458,8 @@ export function runProgram() {
   runBatch();
 }
 
-export function toggleRunPause() {
+export function toggleRunPause() { return batchViews(toggleRunPauseNow); }
+function toggleRunPauseNow() {
   // In HDL mode the Run button drives the Verilog engine instead of the
   // JavaScript model. Pause ends a live Verilator run, or a chunked Icarus
   // run after its current chunk, or else playback of the recording.
@@ -486,7 +489,6 @@ export function toggleRunPause() {
     updateMemoryView();
     updateStats();
     highlightCurrentLine();
-    updateMachineCode();
     updateDisassembly();
     updateToolbarButtonStates();
   } else {
@@ -504,7 +506,8 @@ export function togglePause() {
   toggleRunPause();
 }
 
-export function resetAll() {
+export function resetAll() { return batchViews(resetAllNow); }
+function resetAllNow() {
   cancelCCompilation();
   if (ui.engine === 'hdl') hdlDiscardTrace();
   run.running = false;
@@ -533,7 +536,6 @@ export function resetAll() {
   updateRegisters();
   updateMemoryView();
   updateStats();
-  updateMachineCode();
   updateDisassembly();
   updateToolbarButtonStates();
 }

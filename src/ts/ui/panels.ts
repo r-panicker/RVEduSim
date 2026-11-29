@@ -13,9 +13,9 @@ import { hdlRec } from '../hdl/state';
 import { ABI_NAMES, INSTRUCTIONS, PSEUDO_INSTRUCTIONS } from '../isa/instructions';
 import { cpu, layout, program, run, ui } from '../machine/state';
 import { dpOnStateChange, syncDatapathPanelHost, updateDatapathPanelAvailability, updateFloatSteps } from './datapath';
-import { updateDisassembly, updateMachineCode } from './disassembly';
+import { updateDisassembly } from './disassembly';
 import { editor, log, resetExecutionForSourceChange, setBreakpointsEffect } from './editor';
-import { redraw } from './views.svelte';
+import { afterViewLayout, redraw } from './views.svelte';
 import { pageLayout, setDockWidth } from './page-layout';
 import { editorState } from './editor-state';
 import { syncWaveformPanelHost, updateLocalsPanelAvailability, updateWaveformPanelAvailability } from './examples-language';
@@ -316,17 +316,21 @@ export function panelContentWidth(panel: string) {
 // The Memory Hex column can never be narrower than the hex data itself,
 // otherwise the header separator slides over bytes that are still being
 // drawn. `.mem-hex-block` carries `min-width: max-content`, so measure
-// that natural width and clamp the drag to it. Measured once per render
-// (it only changes with the Byte/Word mode) to avoid reflow per move.
+// that natural width and clamp the drag to it. Cached until the mode,
+// viewport or fonts change, rather than reflowing on every instruction.
 export let memHexNaturalW = 0;
+let memHexNaturalMode = '';
+export function invalidateMemHexNatural() { memHexNaturalMode = ''; }
 export function measureMemHexNatural() {
   const blk = document.querySelector<HTMLElement>('#memView .mem-hex-block');
   if (!blk) return memHexNaturalW;
+  const mode = blk.querySelector('.word-cell') ? 'word' : 'bytes';
+  if (mode === memHexNaturalMode && memHexNaturalW > 0) return memHexNaturalW;
   const prev = blk.style.width;
   blk.style.width = 'max-content';
   const w = Math.ceil(blk.getBoundingClientRect().width);
   blk.style.width = prev;
-  if (w > 0) memHexNaturalW = w;
+  if (w > 0) { memHexNaturalW = w; memHexNaturalMode = mode; }
   return memHexNaturalW;
 }
 
@@ -364,26 +368,33 @@ export function computedColWidths(panel: string) {
 // properties; both also get a min-width equal to the column total, so a
 // panel too narrow to hold them scrolls instead of crushing a column.
 export function applyPanelColLayout(panel: string) {
+  afterViewLayout('columns:' + panel, () => measurePanelColLayout(panel));
+}
+
+function measurePanelColLayout(panel: string): () => void {
+  if (panel === 'memory') measureMemHexNatural();
   const w = computedColWidths(panel);
   const total = w.reduce((a, b) => a + b, 0);
   if (panel === 'memory') {
-    [byId('memView'), byId('memColHeader')].forEach(el => {
+    const elements = [byId('memView'), byId('memColHeader')];
+    return () => elements.forEach(el => {
       if (!el) return;
       el.style.setProperty('--mem-addr-w', w[0] + 'px');
       el.style.setProperty('--mem-hex-w', w[1] + 'px');
       el.style.setProperty('--mem-ascii-w', w[2] + 'px');
       el.style.minWidth = total + 'px';
     });
-    return;
   }
   const tbl = (panel === 'registers')
     ? byId<HTMLTableElement>('regTable')
     : document.querySelector<HTMLElement>('#disassemblyDisplay .code-list');
-  if (!tbl) return;
+  if (!tbl) return () => {};
   const colEls = tbl.querySelectorAll<HTMLElement>('colgroup > col');
-  if (colEls.length !== w.length) return;
-  colEls.forEach((c, i) => { c.style.width = w[i] + 'px'; });
-  tbl.style.minWidth = total + 'px';
+  if (colEls.length !== w.length) return () => {};
+  return () => {
+    colEls.forEach((c, i) => { c.style.width = w[i] + 'px'; });
+    tbl.style.minWidth = total + 'px';
+  };
 }
 
 export function resetPanelColWidths(panel: string) {
@@ -402,6 +413,9 @@ export let panelColResizersAttached = false;
 export function initPanelColResizers() {
   if (!panelColResizersAttached) {
     panelColResizersAttached = true;
+    const remeasure = () => { invalidateMemHexNatural(); applyPanelColLayout('memory'); };
+    window.addEventListener('resize', remeasure);
+    document.fonts?.addEventListener('loadingdone', remeasure);
     let drag: { pinnedAll: boolean; panel: string; key: string; startW: number; startX: number; handle: HTMLElement; idx: number } | null = null;
     document.addEventListener('pointerdown', (e) => {
       const handle = targetEl(e)?.closest<HTMLElement>('.col-resizer');
@@ -929,7 +943,6 @@ export function updateEditor() {
     try {
       const mc = assemble(code, layout.baseAddress, { language: editorState.language, report: log });
       program.machineCode = mc;
-      updateMachineCode();
       updateDisassembly();
     } catch (e) { }
   }
