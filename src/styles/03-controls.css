@@ -56,10 +56,9 @@
   .settings-tab-btn { padding: 9px 6px !important; }
 }
 
-/* Credits Modal - reuses .cycles-overlay/.cycles-panel, overrides the
-   settings body's auto-fill grid for plain prose. */
+/* Credits dialog: readable prose and grouped acknowledgments. */
 .credits-modal {
-  max-width: 420px !important;
+  max-width: 560px;
 }
 
 #bpFigOverlay .cycles-panel { width: min(1500px, 96vw); }
@@ -69,7 +68,7 @@
 #dpPipeBpSvg [data-e="bp"]:hover { fill: rgba(0, 112, 192, 0.08); }
 #dpPipeBpSvg [data-e="b10"], #dpPipeBpSvg [data-e="b11"] { pointer-events: none; }
 
-.credits-modal .c-body {
+.cycles-panel.credits-modal .c-body {
   display: block;
   font-size: 12.5px;
   line-height: 1.6;
@@ -82,6 +81,22 @@
 
 .credits-modal .c-body p:last-child {
   margin-bottom: 0;
+}
+
+.credits-modal .credits-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.credits-modal .credits-list {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  list-style: disc;
+}
+
+.credits-modal .credits-list li + li {
+  margin-top: 8px;
 }
 
 .credits-modal .c-body a {

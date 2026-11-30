@@ -7,38 +7,56 @@
 </script>
 
 <div role="presentation" class="cycles-overlay" class:open={m.open} id="creditsOverlay" onclick={(event) => { if(event.target===event.currentTarget)closeCreditsModal(); }}>
-  <div role="dialog" aria-label="About RVEduSim" class="cycles-panel credits-modal">
+  <div role="dialog" aria-labelledby="creditsTitle" class="cycles-panel credits-modal">
     <div class="c-head">
-      <span>Credits</span>
-      <button onclick={() => closeCreditsModal()} title="Close">&times;</button>
+      <span id="creditsTitle">Credits</span>
+      <button onclick={() => closeCreditsModal()} aria-label="Close credits" title="Close">&times;</button>
     </div>
     <div class="c-body">
-      <p>Part of <a href="https://nus-cg3207.github.io/" target="_blank" rel="noopener noreferrer">CG3207</a>,
-        NUS. Written by <a href="https://blog.nus.edu.sg/rajesh/" target="_blank"
-          rel="noopener noreferrer">Rajesh Panicker</a>.</p>
-      <p>RVEduSim is open source, at <a href="https://github.com/r-panicker/RVEduSim" target="_blank"
-        rel="noopener noreferrer">github.com/r-panicker/RVEduSim</a>. A desktop app for Windows, macOS
-        and Linux, with native Icarus Verilog and Verilator, can be downloaded from its
-        <a href="https://github.com/r-panicker/RVEduSim/releases/latest" target="_blank"
-        rel="noopener noreferrer">Releases</a> page.</p>
-      <p>The MMIO layout and <code>ecall</code> system call services follow the conventions of
-        <a href="https://github.com/TheThirdOne/rars" target="_blank" rel="noopener noreferrer">RARS</a>,
-        the RISC-V Assembler and Runtime Simulator.</p>
-      <p>The microarchitecture terminology and some of the general ideas follow Sarah L. Harris and
-        David Harris, <i>Digital Design and Computer Architecture: RISC-V Edition</i>. The datapaths
-        here are a different design from the book's.</p>
-      <p>The code editor is <a href="https://codemirror.net/" target="_blank" rel="noopener noreferrer">CodeMirror
-          6</a>, and C is compiled by <a href="https://godbolt.org/" target="_blank"
-          rel="noopener noreferrer">Compiler Explorer</a>. HDL mode runs on <a href="https://github.com/steveicarus/iverilog" target="_blank"
-          rel="noopener noreferrer">Icarus Verilog</a>, compiled to WebAssembly by
-        <a href="https://github.com/senolgulgonul/verisim" target="_blank" rel="noopener noreferrer">verisim</a>.
-        The desktop app runs Icarus natively and can use
-        <a href="https://www.veripool.org/verilator/" target="_blank" rel="noopener noreferrer">Verilator</a> instead,
-        with <a href="https://ziglang.org/" target="_blank" rel="noopener noreferrer">Zig</a> as the C++ compiler
-        where none is installed. Post-synthesis simulation runs on <a href="https://github.com/YosysHQ/yosys" target="_blank"
-          rel="noopener noreferrer">Yosys</a>, compiled to WebAssembly by
-        <a href="https://github.com/YoWASP/yosys" target="_blank" rel="noopener noreferrer">YoWASP</a>.</p>
-      <p>Feedback and bug reports are welcome: rajesh&lt;at&gt;nus.edu.sg.</p>
+      <p>Created by <a href="https://blog.nus.edu.sg/rajesh/" target="_blank"
+        rel="noopener noreferrer">Rajesh Panicker</a> for
+        <a href="https://nus-cg3207.github.io/" target="_blank" rel="noopener noreferrer">CG3207</a>
+        at the National University of Singapore.</p>
+      <p class="credits-links">
+        <a href="https://github.com/r-panicker/RVEduSim" target="_blank" rel="noopener noreferrer">Source code</a>
+        <a href="https://github.com/r-panicker/RVEduSim/releases/latest" target="_blank" rel="noopener noreferrer">Desktop downloads</a>
+      </p>
+      <ul class="credits-list">
+        <li><strong>Interface:</strong>
+          <a href="https://svelte.dev/" target="_blank" rel="noopener noreferrer">Svelte</a> and
+          <a href="https://www.typescriptlang.org/" target="_blank" rel="noopener noreferrer">TypeScript</a>, with
+          <a href="https://codemirror.net/" target="_blank" rel="noopener noreferrer">CodeMirror 6</a> and
+          <a href="https://lezer.codemirror.net/" target="_blank" rel="noopener noreferrer">Lezer</a>
+          for the code editor and syntax parsing.</li>
+        <li><strong>Desktop app:</strong>
+          <a href="https://tauri.app/" target="_blank" rel="noopener noreferrer">Tauri</a> and
+          <a href="https://www.rust-lang.org/" target="_blank" rel="noopener noreferrer">Rust</a>.
+          <a href="https://ziglang.org/" target="_blank" rel="noopener noreferrer">Zig</a>
+          supplies a C++ compiler when no system compiler is installed.</li>
+        <li><strong>C compilation:</strong>
+          <a href="https://godbolt.org/" target="_blank" rel="noopener noreferrer">Compiler Explorer</a>.</li>
+        <li><strong>HDL simulation:</strong>
+          <a href="https://github.com/steveicarus/iverilog" target="_blank" rel="noopener noreferrer">Icarus Verilog</a>,
+          with <a href="https://github.com/senolgulgonul/verisim" target="_blank" rel="noopener noreferrer">verisim</a>
+          for the browser build, and
+          <a href="https://www.veripool.org/verilator/" target="_blank" rel="noopener noreferrer">Verilator</a>
+          for native desktop simulation.</li>
+        <li><strong>Synthesis and post-synthesis checks:</strong>
+          <a href="https://github.com/YosysHQ/yosys" target="_blank" rel="noopener noreferrer">Yosys</a> and its
+          <a href="https://github.com/YoWASP/yosys" target="_blank" rel="noopener noreferrer">YoWASP</a>
+          WebAssembly build.</li>
+        <li><strong>System calls:</strong>
+          <a href="https://github.com/TheThirdOne/rars" target="_blank" rel="noopener noreferrer">RARS</a>
+          for the <code>ecall</code> service conventions.</li>
+        <li><strong>Teaching reference:</strong> Sarah L. Harris and David Money Harris,
+          <cite>Digital Design and Computer Architecture: RISC-V Edition</cite>,
+          for microarchitecture terminology and concepts.</li>
+      </ul>
+      <p>RVEduSim is released under the
+        <a href="https://github.com/r-panicker/RVEduSim/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT licence</a>.
+        Dependencies retain their own licences; see the
+        <a href="https://github.com/r-panicker/RVEduSim/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">third-party notices</a>.</p>
+      <p>Feedback and bug reports: rajesh&lt;at&gt;nus.edu.sg.</p>
       <p class="visit-count" id="visitCount" hidden={!m.visits}>{m.visits}</p>
     </div>
     <div class="c-foot" style="justify-content:space-between;">
