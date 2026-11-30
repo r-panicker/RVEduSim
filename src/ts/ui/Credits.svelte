@@ -22,6 +22,10 @@
         <a href="https://github.com/r-panicker/RVEduSim/releases/latest" target="_blank" rel="noopener noreferrer">Desktop downloads</a>
       </p>
       <ul class="credits-list">
+        <li><strong>Teaching reference and inspiration:</strong> Sarah L. Harris and David Money Harris,
+          <cite>Digital Design and Computer Architecture: RISC-V Edition</cite>.
+          RVEduSim draws inspiration from the book’s architectural ideas, terminology and visual style.
+          Its microarchitecture differs from the designs presented in the book, and its diagrams were independently drawn.</li>
         <li><strong>Interface:</strong>
           <a href="https://svelte.dev/" target="_blank" rel="noopener noreferrer">Svelte</a> and
           <a href="https://www.typescriptlang.org/" target="_blank" rel="noopener noreferrer">TypeScript</a>, with
@@ -48,9 +52,6 @@
         <li><strong>System calls:</strong>
           <a href="https://github.com/TheThirdOne/rars" target="_blank" rel="noopener noreferrer">RARS</a>
           for the <code>ecall</code> service conventions.</li>
-        <li><strong>Teaching reference:</strong> Sarah L. Harris and David Money Harris,
-          <cite>Digital Design and Computer Architecture: RISC-V Edition</cite>,
-          for microarchitecture terminology and concepts.</li>
       </ul>
       <p>RVEduSim is released under the
         <a href="https://github.com/r-panicker/RVEduSim/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT licence</a>.
