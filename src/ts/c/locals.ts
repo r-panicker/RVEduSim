@@ -5,7 +5,7 @@ import { cProgram, type CLocalVar } from './state';
 /* ============================================================
    C variable <-> memory location correspondence (best-effort)
 
-   Not real DWARF - Compiler Explorer's JSON response doesn't hand us a
+   Not real DWARF - Godbolt Compiler Explorer's JSON response doesn't hand us a
    parsed line/location table, and parsing the raw DWARF byte stream it
    embeds as .byte/.uleb128 directives is a project of its own. Instead
    this leans on how clang at -O0 always behaves: every local is spilled

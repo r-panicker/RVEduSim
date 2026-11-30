@@ -10,10 +10,10 @@ A RISC-V simulator that runs in the browser with nothing to install, or as a
 [desktop app](#6-the-desktop-app) with faster Verilog simulation.
 
 - **Assembly or C.** RV32I(M) assembly is assembled in the browser. C is compiled with
-  GCC or Clang through Compiler Explorer.
+  GCC or Clang through Godbolt Compiler Explorer.
 - **Two simulation engines.** Programs run either on a fast functional model written in
   JavaScript, or on your own Verilog processor, simulated with Icarus Verilog. Breakpoints,
-  stepping and the simulated board behave the same with both.
+  stepping and the simulated peripherals behave the same with both.
 - **Microarchitecture models** (JavaScript engine): single-cycle, multi-cycle with
   user-configurable cycle counts for each instruction type, and a 5-stage pipeline. The
   single-cycle and pipelined models have an animated datapath diagram, and the pipeline also
@@ -31,11 +31,15 @@ A RISC-V simulator that runs in the browser with nothing to install, or as a
   point at which they disagree.
 - **Waveform viewer** (Verilog simulation only) for every signal in your design, kept in step
   with the rest of the simulator.
-- **A simulated FPGA board**, modelled on a Digilent Nexys 4 / Nexys 4 DDR / Nexys A7 with a
-  Pmod OLED: LEDs, switches, push buttons, 7-segment display, UART, OLED display and
-  accelerometer, including the UART's receive timing.
+- **Simulated peripherals matching Digilent Nexys 4 / Nexys 4 DDR / Nexys A7 boards:**
+  LEDs, switches, push buttons, 7-segment display, UART and accelerometer, plus a Pmod OLED
+  display. Register interfaces and UART receive timing follow the reference peripheral RTL.
 - **Export** of `.mem` memory images for Vivado, and of the generated Verilog testbench and
   the VCD waveform.
+
+The MMIO register map is a convention of the simulator and reference processor/peripheral
+RTL. The FPGA board itself does not impose an address map; a processor's address decoding
+and the software accessing its peripherals must agree.
 
 Most of these features, and the options that control them, are in **Settings**. Settings
 and the page layout are remembered between visits, in the desktop app too; **Reset All** in
@@ -67,9 +71,9 @@ Settings returns all of them to the defaults.
   to libgcc helper functions (`__mulsi3`, ...), which are not linked in. Enable the M
   extension, or use a higher `-O` level, where multiplication by a constant often becomes
   shifts and adds.
-- `ecall` provides RARS-compatible system calls. They are a simulator facility with no
-  hardware counterpart, so programs intended for the FPGA should use the memory-mapped
-  peripherals instead.
+- `ecall` provides RARS-compatible system calls in the functional engine. A hardware
+  processor needs trap handling and runtime software to implement those services. Programs
+  for the reference RTL use the memory-mapped peripherals instead.
 - The text segment is read-only; stores to it are ignored.
 - Writing to a writable memory-mapped register in the Memory panel has the same effect as a
   store to it. Writing to `UART RX` queues a received character.
@@ -78,7 +82,7 @@ Settings returns all of them to the defaults.
 - The diagnostic console keeps the latest 5,000 messages. When older messages are
   discarded, a notice shows how many were removed; **Save retained log** downloads the
   messages still available. Loading or assembling a program clears this console.
-  This limit does not apply to the board's UART terminal.
+  This limit does not apply to the peripheral UART terminal.
 
 ## 2. Microarchitecture models (JavaScript mode)
 
@@ -115,8 +119,8 @@ the program.
 
 ## 3. Clock and real time
 
-The clock frequency is set by `CLK_DIV_BITS`, as in the board template's top-level module:
-the board's 100 MHz clock divided by 2^`CLK_DIV_BITS`. 1 gives 50 MHz, and
+The clock model follows the reference RTL's top-level module: `CLK_DIV_BITS` divides a
+100 MHz input clock by 2^`CLK_DIV_BITS`. 1 gives 50 MHz, and
 the default of 5 gives 3.125 MHz. The setting also determines how many cycles a UART
 character takes.
 

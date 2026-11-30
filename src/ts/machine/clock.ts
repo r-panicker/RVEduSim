@@ -1,4 +1,4 @@
-// The board's CPU clock: the top level module for synthesis divides 100 MHz
+// CPU clock: the reference RTL's top-level module divides a 100 MHz input
 // by 2^CLK_DIV_BITS.
 
 import { clock } from './state';

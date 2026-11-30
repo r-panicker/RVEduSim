@@ -172,7 +172,7 @@ PERIPHERALS UI
   color: #585b70;
 }
 
-/* LED & DIP Board Layout */
+/* LED and DIP switch layout */
 .periph-board {
   display: flex;
   flex-direction: column;

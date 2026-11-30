@@ -16,7 +16,7 @@
 The page is a RISC-V assembler, C compiler front-end, emulator and visual debugger, with an
 optional second engine that simulates a Verilog processor. Example programs other than DIP
 to LED are plain files in `examples/`, loaded with `fetch()`, which browsers block over
-`file://`. C compilation uses the Compiler Explorer (Godbolt) REST API and needs the network
+`file://`. C compilation uses the Godbolt Compiler Explorer REST API and needs the network
 however the page is served.
 
 ### Source and build
@@ -187,7 +187,12 @@ DIP to LED.
 All values are set in Settings → Linker. Selecting an example sets the segment sizes from its
 `IROM`/`DMEM` depth bits in `examples/index.txt`.
 
-### MMIO map (Nexys 4 board peripherals)
+### MMIO map (simulator and reference RTL)
+
+These register addresses are defined by the simulator and reference processor/peripheral
+RTL. The peripheral models match those on Nexys 4 / Nexys A7 boards, with an additional
+Pmod OLED display. The FPGA board itself does not prescribe a CPU address map; the RTL
+address decoder and the software using it must agree.
 
 | Address | Access | Symbol | Purpose |
 |---------|--------|--------|---------|
@@ -223,7 +228,7 @@ Components:
 - Step-by-step debugger with step back and statement stepping.
 - Memory explorer with configurable segment bases and sizes and a read-only text segment.
 - Single-cycle, multi-cycle and pipelined timing models, with configurable per-category cycle counts.
-- Simulated Digilent Nexys 4 board peripherals: LEDs, DIP switches, push buttons, 7-segment display, UART console, 96×64 Pmod OLED, 3-axis accelerometer and temperature sensor, and a cycle counter.
+- Simulated peripherals matching Digilent Nexys 4 / Nexys A7 boards: LEDs, DIP switches, push buttons, 7-segment display, UART console, and accelerometer with temperature readings; plus a 96×64 Pmod OLED and a cycle counter defined by the reference RTL.
 - RARS-compatible `ecall` syscalls.
 - 13 example programs (7 assembly, 6 C), listed in `examples/index.txt`.
 
@@ -437,7 +442,7 @@ progress (prefixed `HDL`).
 
 ## 3. C language support
 
-### 3.1 Compilation through Compiler Explorer
+### 3.1 Compilation through Godbolt Compiler Explorer
 - C source is compiled remotely with `POST https://godbolt.org/api/compiler/<id>/compile` (12 s timeout). Assembly mode needs no network; C mode reports an error when the API cannot be reached.
 - Compilers (**⚙ Settings → Compiler**): `rv32-cclang2010` (Clang 20.1.0, default), `rv32-cclang` (Clang trunk), `rv32-cgcc1420` (GCC 14.2.0), `rv32-cgcctrunk` (GCC trunk).
 - Optimization levels: `-O0` (default; one-to-one C line mapping), `-O1`, `-O2`, `-Os`, `-O3`.
@@ -464,7 +469,7 @@ __halt:
 - `main()` is entered with `j main` and is expected not to return. `ra` holds `__halt`, so a `ret` from `main` lands on the trap. The trap follows all compiled code, so a PC that runs off the end of the program also stops there.
 
 ### 3.3 Source-to-assembly line mapping
-Each instruction is mapped to the C line given in Compiler Explorer's `asm[i].source.line`:
+Each instruction is mapped to the C line given in Godbolt Compiler Explorer's `asm[i].source.line`:
 
 | Map | Contents |
 |---|---|
@@ -482,7 +487,7 @@ Shim instructions carry no source line.
 
 ## 4. Execution engines
 
-The toolbar's `JS | HDL` pill chooses which engine Run, Step, Back and Reset drive. The editor, breakpoints, the registers, memory and disassembly panels and the peripheral board are shared by both engines.
+The toolbar's `JS | HDL` pill chooses which engine Run, Step, Back and Reset drive. The editor, breakpoints, the registers, memory and disassembly panels and the simulated peripherals are shared by both engines.
 
 | | Functional (JS) | Hardware (HDL) |
 |---|---|---|
@@ -565,7 +570,7 @@ Operand counts come from `allowedArity()`, which derives them from the instructi
 The following are accepted: mnemonics in any case; writes to `x0` (`addi x0, x0, 5`); a `.eqv` used before its definition (the assembler is two-pass); `lui` with a negative immediate within the signed 20-bit range; and the register writes that `call` (`ra`), `tail` (`t1`) and `li`/`la` (`rd`) make by definition.
 
 #### `ecall`
-`ecall` invokes the simulator's implementation of the RARS syscall services. The Wrapper and a processor without trap support provide no equivalent, so programs meant for the board should use the MMIO peripherals. In assembly mode, each assemble logs one notice giving the number of `ecall` sites; no notice is shown in C mode. Built-in examples that use `ecall` say so in a header comment.
+`ecall` invokes the simulator's implementation of the RARS syscall services. The reference RTL does not implement those services; a hardware processor needs trap support and runtime software to service the trap. Programs for the reference RTL use the MMIO peripherals instead. In assembly mode, each assemble logs one notice giving the number of `ecall` sites; no notice is shown in C mode. Built-in examples that use `ecall` say so in a header comment.
 
 ---
 
@@ -686,7 +691,7 @@ Writes are detected by comparing the array against a shadow copy on every fallin
 
 ### 5.7 UART input
 
-The testbench models the board's single holding register. A byte arrives at its timestamp whether or not the program has read the previous one; if `UART_RX_valid` is still set and the byte is not being acknowledged that cycle, the new byte is discarded and the held one kept. `UART_RX_ack` clears `UART_RX_valid` and is reported as its own event, so the console's RX queue drains when the hardware takes a byte: `RX_VALID` falls on the instruction that reads `0xFFFF0004`, and returns when you step back over it.
+The testbench models the reference UART controller's single holding register. A byte arrives at its timestamp whether or not the program has read the previous one; if `UART_RX_valid` is still set and the byte is not being acknowledged that cycle, the new byte is discarded and the held one kept. `UART_RX_ack` clears `UART_RX_valid` and is reported as its own event, so the console's RX queue drains when the hardware takes a byte: `RX_VALID` falls on the instruction that reads `0xFFFF0004`, and returns when you step back over it.
 
 A send from the console is placed on the input timeline all at once, starting at the current cycle, with consecutive characters the *Arrival* gap apart (in cycles), and the recording is replayed (§5.11).
 
@@ -916,7 +921,7 @@ these differences:
 - **Network.** HDL simulation, CodeMirror and the prebuilt processor need none; the example
   programs other than DIP to LED are read from the RVEduSim site (§9). Yosys, used only by
   post-synthesis simulation, is not carried: it is fetched from the CDN when first used, as in a
-  browser, and kept in the webview's cache. C compilation uses Compiler Explorer, as in a browser.
+  browser, and kept in the webview's cache. C compilation uses Godbolt Compiler Explorer, as in a browser.
 - **The bridge** (`desktop/app/src/rvnative.js`, `window.rvNative`) is set up before the page
   loads and calls the app's commands (`desktop/app/src/main.rs`) over Tauri's IPC: run one of the
   three Icarus tools, build and run a Verilator model, send a live run a command, pick a folder,
@@ -1237,7 +1242,9 @@ A write to a read-only register, from a program or from the Memory view, has no 
 
 ## 8. Peripherals
 
-The Peripherals panel models a Nexys 4 / 4 DDR / A7 board with a Pmod OLED. Its foldable sections, top to bottom:
+The Peripherals panel provides models matching the peripherals on Nexys 4 / Nexys 4 DDR /
+Nexys A7 boards, plus a Pmod OLED display. Register addresses, LED routing and controller
+behavior follow the reference processor/peripheral RTL. Its foldable sections, top to bottom:
 
 - **LEDs and DIP switches.** `LED[15:9]` show `PC[8:2]`. `LED[8]` is the divided clock: lit after Reset, and holding its level while the clock is stopped (paused, or between steps); during a run it blinks at the clock's own rate when *Real time* pacing sets a clock of 8 Hz or less, and otherwise flickers every 125 ms. `LED[7:0]` are driven by `PERIPH_LED`. Sixteen clickable DIP switches feed `PERIPH_DIP`.
 - **Push buttons** BTNL, BTNC, BTNR: click to toggle, or hold J, K or L. **7-segment display**: 8 hex digits.
@@ -1271,7 +1278,7 @@ Each section title shows the register addresses; status bits (`RX_VALID`, `TX_RE
   In both auto-advance modes the first data write after a mode change or a write to `OLED_COL`/`OLED_ROW` paints at the position set, and the registers are left on the last pixel drawn. A frame is redrawn by setting both to 0 and streaming it again.
 - **Column folding.** `OLED_COL` stores 7 bits. The panel does not wrap columns 96..127; it folds them onto 32..63, as the Pmod controller's addressing does. The auto-advance arithmetic uses the raw 7-bit value.
 - **Double buffering.** `OLED_CTRL` is written only when an access covers byte 0. A write with bit 3 set presents the frame and its other bits are ignored; a write with bit 3 clear sets the mode and format. Both pages start as page 0, so a program that never presents draws straight to the screen (`Single buffered · writes appear at once`). The first present splits the pages; each present swaps them and copies the shown page into the new back page, so a program only redraws the pixels that change. The panel shows `Double buffered · showing page N, drawing into page M`.
-- **Present timing.** The simulator models no scanout: a present lands at once and `OLED_STATUS` always reads 0. On the board a present waits up to one frame (15.73 ms) for the scanout boundary, then takes 12,288 clocks to copy the page back; pixels written before the boundary appear in the frame being presented, and pixels written during the copy are lost. The first pixel written after a present with no read of `OLED_STATUS` in between logs one warning per run, with both delays converted to cycles at the current clock. Edits typed into the Memory view do not trigger it.
+- **Present timing.** The simulator models no scanout: a present lands at once and `OLED_STATUS` always reads 0. In the reference OLED controller a present waits up to one frame (15.73 ms) for the scanout boundary, then takes 12,288 clocks to copy the page back; pixels written before the boundary appear in the frame being presented, and pixels written during the copy are lost. The first pixel written after a present with no read of `OLED_STATUS` in between logs one warning per run, with both delays converted to cycles at the current clock. Edits typed into the Memory view do not trigger it.
 - **Clear Display** blanks the frame buffer.
 
 ### 8.2 Accelerometer and temperature sensor (`0xFFFF0040`–`0xFFFF0044`)
@@ -1290,11 +1297,11 @@ Each section title shows the register addresses; status bits (`RX_VALID`, `TX_RE
 
 ### 8.3 UART console (`0xFFFF0000`–`0xFFFF000C`, 115200 8N1)
 
-- **Receive model.** The FPGA side has a single holding register (`uart.rxByte`/`uart.rxFull`) and no FIFO. Sent bytes wait in the PC-side buffer (`uart.pending`, shown as *RX Queue*) and are delivered one at a time. A byte that arrives while the register is still full is dropped and the held byte kept, as on the board, where this is silent; the console reports the number of bytes lost.
+- **Receive model.** The reference UART controller has a single holding register (`uart.rxByte`/`uart.rxFull` in the simulator) and no FIFO. Sent bytes wait in the PC-side buffer (`uart.pending`, shown as *RX Queue*) and are delivered one at a time. A byte that arrives while the register is still full is dropped and the held byte kept. The reference RTL raises no overrun flag; the simulator console reports the number of bytes lost.
 - **Arrival** sets the delivery pace:
   - *Paste (baud rate)*, the default: one character per 8640 clocks of the 100 MHz UART clock, converted to CPU cycles at the current clock divider (270 cycles at `CLK_DIV_BITS` 5).
   - *Typed (slow)*: the gap entered in the cycles/char box.
-  - *Forgiving (never drops)*: a byte is delivered only after the program has read the previous one. The board does not behave this way; the mode is for debugging logic rather than timing.
+  - *Forgiving (never drops)*: a byte is delivered only after the program has read the previous one. This debugging mode differs from the reference UART controller's behavior.
 - **ASCII input** accepts escapes such as `\r`, `\n`, `\t` and `\xHH`.
 - **Hex input** takes comma-separated bytes, with or without a `0x` prefix or a trailing `h` (`0x48, 0x69, 0x0D`, `48, 69, 0D`, `69h`). Tokens that are not one or two hex digits are skipped. In Hex mode the terminal shows transmitted bytes as `0xHH`; switching back to ASCII re-renders the same bytes as text.
 - While a send is in progress, **Send** becomes **Cancel** and the status shows progress (`Sending: 3/10`).

@@ -120,7 +120,7 @@ export function setLanguageMode(mode: 'asm' | 'c') {
 
   if (mode === 'c') {
     loadExample('dip_led_c');
-    setStatus('Switched to C Mode. Click ⚙ Compile to build with Compiler Explorer (Godbolt).', 'info');
+    setStatus('Switched to C Mode. Click ⚙ Compile to build with Godbolt Compiler Explorer.', 'info');
   } else {
     loadExample('dip_led');
     setStatus('Switched to RISC-V Assembly Mode.', 'info');

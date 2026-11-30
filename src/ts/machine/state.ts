@@ -132,7 +132,7 @@ export const stepHistory = {
   pixelLog: [] as OledPixelLogEntry[],
 };
 
-// The board's LEDs, 7-segment display, switches and buttons.
+// State of the LED, 7-segment, switch and button peripherals.
 export const board = {
   leds: 0,                 // LED[7:0]
   sevseg: '00000000',      // eight hex digits
@@ -154,13 +154,11 @@ export const accel = {
 // the time a polling loop has to read a character before the next arrives.
 export const UART_CHAR_INSTR_DEFAULT = 270;
 
-// The receive path has two sides, as the board does. `pending` is the PC's
-// serial buffer: what was typed into the console, waiting to be clocked onto
-// the wire. `rxByte`/`rxFull` is the FPGA's single holding register: the
-// top level module for synthesis keeps exactly one byte, and a character
-// arriving while it is full is discarded with the older one kept and no flag
-// raised. Modelling that is the point: a queue would make a too-slow polling
-// loop look correct and then drop characters on hardware.
+// `pending` is the PC-side serial buffer: console input waiting to be sent.
+// `rxByte`/`rxFull` models the reference UART controller's single holding
+// register. A character arriving while it is full is discarded; the older
+// byte is kept and no overrun flag is raised. Buffering those arrivals here
+// would hide polling loops that lose characters with the reference RTL.
 export const uart = {
   pending: [] as number[],
   rxByte: 0,

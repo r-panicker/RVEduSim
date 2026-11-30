@@ -1,4 +1,4 @@
-// Compiles C with Compiler Explorer and installs a current, assembled program.
+// Compiles C with Godbolt Compiler Explorer and installs a current, assembled program.
 
 import { buildCVariableLocations } from '../c/locals';
 import { viewEffects } from './view-effects';

@@ -227,7 +227,7 @@ setTimeout(async () => {
     }
     console.log('✅ C Breakpoint setting, snapping, and pausing verified!');
 
-    // 8. Test Nexys 4 MMIO Peripherals from C
+    // 8. Test simulator MMIO peripherals from C
     console.log('\n[8] Testing MMIO Peripheral Manipulation in C Mode...');
     await win.rvsimTest.loadExample('dip_led_c');
     await win.rvsimTest.assembleOnly();

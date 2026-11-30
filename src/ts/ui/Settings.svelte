@@ -166,7 +166,7 @@ import { settingsModel, type LinkerField } from "./settings-state";
           </label>
         </div>
         <div style="font-size:11px;color:#9399b2;line-height:1.4;background:#11111b;padding:8px;border-radius:4px;border:1px solid #313244;">
-          💡 <strong>Note:</strong> C source code is compiled online via Compiler Explorer (Godbolt) REST API
+          💡 <strong>Note:</strong> C source code is compiled online via Godbolt Compiler Explorer REST API
         </div>
       </div>
     </div>
@@ -201,15 +201,15 @@ import { settingsModel, type LinkerField } from "./settings-state";
         <div class="sim-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <span style="font-weight:600;color:#cba6f7;font-size:13px;"
-              title="The CPU clock on the board: the top-level module divides 100 MHz by 2^CLK_DIV_BITS. The same setting for both engines.">Clock</span>
+              title="CPU clock: the reference RTL divides a 100 MHz input by 2^CLK_DIV_BITS. The same setting for both engines.">Clock</span>
             <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#a6adc8;">
               CLK_DIV_BITS
               <input type="number" data-clk="div" min="0" max="26" step="1" value={v.divBits} class="pipe-select" style="width:52px;"
                 onchange={e => { setClkDivBits(e.currentTarget.value); shows(e.currentTarget, clock.divBits); }}
-                title="As in the top-level module: 0 is 100 MHz, 1 is 50 MHz, 5 is 3.13 MHz, 26 is about 1.5 Hz">
+                title="As in the reference RTL's top-level module: 0 is 100 MHz, 1 is 50 MHz, 5 is 3.13 MHz, 26 is about 1.5 Hz">
               <span data-clk="hz" style="min-width:62px;color:#cdd6f4;">{v.hz}</span>
               <select data-clk="pace" class="pipe-select" value={v.pace} onchange={e => setRunPace(e.currentTarget.value)}
-                title="Max speed runs as fast as the browser can. Real time runs at the clock above, so delay loops take as long as on the board; if the browser cannot keep up, the toolbar shows the fraction of real time it reaches. In HDL mode a run is recorded first and then played back at the clock.">
+                title="Max speed runs as fast as the browser can. Real time paces execution at the CPU clock above; if the browser cannot keep up, the toolbar shows the fraction of real time it reaches. In HDL mode a run is recorded first and then played back at the clock.">
                 <option value="max">Max speed</option>
                 <option value="real">Real time</option>
               </select>

@@ -729,10 +729,10 @@ export function cAutocomplete(context: CompletionContext) {
   ];
 
   const macros = [
-    { name: 'LEDS', desc: '(*(volatile unsigned int*)0xFFFF0060) - Nexys 4 LEDs' },
-    { name: 'SWITCHES', desc: '(*(volatile unsigned int*)0xFFFF0064) - Nexys 4 DIP Switches' },
-    { name: 'BUTTONS', desc: '(*(volatile unsigned int*)0xFFFF0068) - Nexys 4 Push Buttons' },
-    { name: 'SEVSEG', desc: '(*(volatile unsigned int*)0xFFFF0080) - Nexys 4 7-Segment Display' },
+    { name: 'LEDS', desc: '(*(volatile unsigned int*)0xFFFF0060) - LED output register (simulator MMIO)' },
+    { name: 'SWITCHES', desc: '(*(volatile unsigned int*)0xFFFF0064) - DIP switch input register (simulator MMIO)' },
+    { name: 'BUTTONS', desc: '(*(volatile unsigned int*)0xFFFF0068) - Push button input register (simulator MMIO)' },
+    { name: 'SEVSEG', desc: '(*(volatile unsigned int*)0xFFFF0080) - 7-segment output register (simulator MMIO)' },
     { name: 'UART_TX', desc: '(*(volatile unsigned int*)0xFFFF000C) - UART Transmit Register' },
     { name: 'ACCEL_DATA', desc: '(*(volatile unsigned int*)0xFFFF0040) - 3-Axis Accelerometer' },
     { name: '#include', desc: 'Preprocessor include header' },

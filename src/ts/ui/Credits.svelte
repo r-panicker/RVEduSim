@@ -38,10 +38,11 @@
           <a href="https://ziglang.org/" target="_blank" rel="noopener noreferrer">Zig</a>
           supplies a C++ compiler when no system compiler is installed.</li>
         <li><strong>C compilation:</strong>
-          <a href="https://godbolt.org/" target="_blank" rel="noopener noreferrer">Compiler Explorer</a>.</li>
+          <a href="https://godbolt.org/" target="_blank" rel="noopener noreferrer">Godbolt Compiler Explorer</a>.</li>
         <li><strong>HDL simulation:</strong>
           <a href="https://github.com/steveicarus/iverilog" target="_blank" rel="noopener noreferrer">Icarus Verilog</a>,
-          with <a href="https://github.com/senolgulgonul/verisim" target="_blank" rel="noopener noreferrer">verisim</a>
+          with <a href="https://github.com/senolgulgonul/verisim" target="_blank" rel="noopener noreferrer">Verisim</a>
+          by <a href="https://github.com/senolgulgonul" target="_blank" rel="noopener noreferrer">Senol Gulgonul</a>
           for the browser build, and
           <a href="https://www.veripool.org/verilator/" target="_blank" rel="noopener noreferrer">Verilator</a>
           for native desktop simulation.</li>

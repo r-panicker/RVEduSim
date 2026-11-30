@@ -18,7 +18,7 @@
   <div class="periph-section" data-periph="ledDip" class:periph-folded={d.folded('ledDip')}>
     <div class="periph-title" role="button" tabindex="0" aria-expanded={!d.folded('ledDip')}
       onkeydown={e => activateOnKey(e, () => togglePeriphFold('ledDip'))} onclick={() => togglePeriphFold('ledDip')}
-      title="LED[15:9] = PC[8:2], LED[8] = Clock, LED[7:0] = User Output (0xFFFF0060 WO). DIP[15:0] = Switches (0xFFFF0064 RO).">
+      title="Reference RTL: LED[15:9] = PC[8:2], LED[8] = Clock, LED[7:0] = User Output (0xFFFF0060 WO). DIP[15:0] = Switches (0xFFFF0064 RO).">
       LEDs (LED[15:0]) &amp; DIP Switches (SW[15:0])
     </div>
     <div class="periph-board">
@@ -140,10 +140,10 @@
       <div style="display:inline-flex;align-items:center;gap:6px;">
         <label style="font-size:11px;color:#cba6f7;font-weight:600;white-space:nowrap;"
           for="uartSendMode"
-          title="How fast the characters arrive. The board holds one byte at a time, so anything the program does not read before the next arrives is lost.">Arrival</label>
+          title="How fast the characters arrive. The reference UART receiver holds one byte at a time and drops new arrivals while that byte remains unread.">Arrival</label>
         <select id="uartSendMode" value={d.sendMode} onchange={e => setUartSendMode(e.currentTarget.value)}
           style="--sel-h:24px;font-size:11px;flex:0 0 auto;"
-          title="Sets the gap between arriving characters, shown in the box beside this. Paste and Typed both keep to that gap whether or not your program has read the previous byte, so a slow polling loop loses characters. Paste uses one character time at 115200 baud at the clock set in Settings. Typed uses a much larger gap, as if someone were typing it in. Forgiving ignores the gap and holds each character until your program has read the one before, so nothing is ever dropped. The board cannot do that.">
+          title="Sets the gap between arriving characters, shown in the box beside this. Paste and Typed both keep to that gap whether or not your program has read the previous byte, so a slow polling loop loses characters. Paste uses one character time at 115200 baud at the clock set in Settings. Typed uses a much larger gap, as if someone were typing it in. Forgiving ignores the gap and holds each character until your program has read the one before, so nothing is ever dropped. This debugging mode differs from the reference UART controller's behavior.">
           <option value="paste">Paste (baud rate)</option>
           <option value="typed">Typed (slow)</option>
           <option value="forgiving">Forgiving (never drops)</option>

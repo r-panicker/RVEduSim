@@ -166,7 +166,7 @@ setTimeout(async () => {
     console.log('✅ Find & Replace operations verified!');
 
     // 8. Peripherals Verification
-    console.log('\n[8] Testing Nexys 4 FPGA Board & MMIO Peripherals...');
+    console.log('\n[8] Testing simulated peripherals and the reference MMIO map...');
     // Write LED MMIO (0xFFFF0060)
     win.rvsimTest.writeMem(0xFFFF0060, 0x55, 1);
     const ledState = win.rvsimTest.readMem(0xFFFF0060, 1);
@@ -493,7 +493,7 @@ setTimeout(async () => {
     }
     console.log('Misaligned word/half accesses warn; byte accesses do not');
 
-    // ecall works here but not on the board; say so once per assemble, and
+    // RARS ecall services are absent from the reference RTL; say so once per assemble, and
     // only for assembly (every compiled C program ends with the CRT0 shim's).
     await win.rvsimTest.loadExample('fib');
     win.rvsimTest.clearLog();
@@ -501,8 +501,8 @@ setTimeout(async () => {
     if (!/uses ecall \(2 sites\)/.test(consoleText())) {
       throw new Error('No ecall notice for an assembly program that uses it');
     }
-    if (!/processor on the board does not/.test(consoleText())) {
-      throw new Error('The ecall notice does not say the hardware lacks support');
+    if (!/reference RTL does not/.test(consoleText()) || !/processor trap support and runtime software/.test(consoleText())) {
+      throw new Error('The ecall notice does not explain the reference RTL limitation and required support');
     }
     await win.rvsimTest.loadExample('dip_led');
     win.rvsimTest.clearLog();

@@ -100,7 +100,7 @@ and queued console output in Chrome/Chromium (`CHROME_PATH` is supported).
 ## 📂 Detailed File-by-File Documentation
 
 ### 1. `test_comprehensive_suite.js` — End-to-End System & Peripheral Integration Test
-- **Purpose**: Validates full system integration across all layers of the simulator (CodeMirror 6 editor, assembler, CPU execution engine, stepping, Find & Replace, read-only memory protection, and Nexys 4 FPGA Board MMIO peripherals).
+- **Purpose**: Validates full system integration across all layers of the simulator (CodeMirror 6 editor, assembler, CPU execution engine, stepping, Find & Replace, read-only memory protection, and simulated peripherals matching Nexys 4 / Nexys A7 boards with the reference RTL's MMIO map).
 - **Test Scenarios & Assertions**:
   1. **Editor Proxy Facade**: Verifies bidirectional synchronization between `window.rvsimTest.editor.value`, `selectionStart`, `selectionEnd`, and CodeMirror 6's document state.
   2. **In-Line Tab Precision**: Verifies pressing `Tab` at a collapsed cursor inserts a literal `\t` without auto-indenting or shifting the line.
@@ -109,7 +109,7 @@ and queued console output in Chrome/Chromium (`CHROME_PATH` is supported).
   5. **Stepping & State History**: Single steps forward (`F8`), verifies register updates (`x1 = 10`), checks `run.currentLine = 6`, and executes `stepBack()` (`Shift+F8`) to confirm previous state restoration (`x1 = 0, PC = 0x00400000`).
   6. **All Pre-Loaded Examples**: Assembles all 5 standard built-in programs (`basic`, `fib`, `fact`, `loop`, `circle_accel`) with zero syntax or translation errors.
   7. **In-Editor Find & Replace**: Tests search match counting (`1/3` matches for `ecall`), single replacement (`replaceCurrent()`), and replace-all (`replaceAll()`).
-  8. **Nexys 4 FPGA Board MMIO**: Tests memory reads/writes for LEDs (`0xFFFF0060`), 7-Segment SVG display (`0xFFFF0080`), 3-Axis Accelerometer (`0xFFFF0040`), and Cycle counter (`0xFFFF00A0`).
+  8. **Peripheral MMIO**: Tests memory reads/writes for LEDs (`0xFFFF0060`), 7-Segment SVG display (`0xFFFF0080`), 3-Axis Accelerometer (`0xFFFF0040`), and Cycle counter (`0xFFFF00A0`).
   9. **Memory Protection**: Verifies Code segment (`0x00400000`) is strictly read-only while Data (`0x10010000`), Stack, and MMIO regions are editable.
 - **Run Command**: `node riscv_simulator_tests/test_comprehensive_suite.js`
 
@@ -124,7 +124,7 @@ and queued console output in Chrome/Chromium (`CHROME_PATH` is supported).
 
 ---
 
-### 3. `test_c_godbolt_simulation.js` — Compiler Explorer (Godbolt) C Compilation Pipeline
+### 3. `test_c_godbolt_simulation.js` — Godbolt Compiler Explorer C Compilation Pipeline
 - **Purpose**: Verifies online Godbolt REST API compilation, CRT0 startup shim injection, bidirectional source-to-assembly line mapping, C breakpoints, and C variable inspection across standard C examples (`dip_led_c`, `fibonacci_c`, `hello_world_c`, `hello_jal_c`, `circle_accel_c`, `image_display_c`).
 - **Run Command**: `node riscv_simulator_tests/test_c_godbolt_simulation.js`
 

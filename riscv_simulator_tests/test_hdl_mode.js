@@ -893,7 +893,7 @@ setTimeout(async () => {
       if (icarus3.ok) {
         // A character time apart, as a terminal sends them. Both at cycle 0
         // would overrun the one-byte holding register and lose the CR,
-        // which is what the board does too.
+        // matching the reference UART controller's receive behavior.
         win.rvsimTest.hdlSetRx([{ cycle: 0, byte: 0x41 }, { cycle: 200, byte: 0x0D }]);
         const rxFile = win.rvsimTest.hdlRxFile();
         win.rvsimTest.hdlSetRx([]);

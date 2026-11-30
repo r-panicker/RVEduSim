@@ -46,7 +46,7 @@ interface DirHandle {
   isSameEntry(other: DirHandle): Promise<boolean>;
 }
 
-// What Compiler Explorer's compile API returns, as far as the page reads it.
+// What Godbolt Compiler Explorer's compile API returns, as far as the page reads it.
 interface GodboltAsmLine { text: string; source?: { line?: number; column?: number } | null }
 interface GodboltResponse {
   code?: number; asm?: GodboltAsmLine[];
@@ -57,7 +57,7 @@ interface Window {
   CM6?: CM6Bundle;
   rvNative?: RvNative;
   __RVSIM_EXTERNAL_CM6?: boolean;
-  // A test's stand-in for Compiler Explorer: a response, or a function of the source.
+  // A test's stand-in for Godbolt Compiler Explorer: a response, or a function of the source.
   __mockGodboltResponse?: GodboltResponse | ((source: string) => GodboltResponse);
   // The File System Access API, in Chromium.
   showDirectoryPicker?: (opts?: { id?: string; mode?: 'read' | 'readwrite' }) => Promise<DirHandle>;

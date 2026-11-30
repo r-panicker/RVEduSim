@@ -679,7 +679,7 @@ setTimeout(async () => {
     check('the strip\'s ▶ still clocks one cycle with Statement Stepping on', ev("window.rvsimTest.cpu.totalCycles") === 7);
     ev("window.rvsimTest.run.statementStepping = false; window.rvsimTest.setJsArch('single')");
 
-    // [8] The clock: CLK_DIV_BITS as on the board, and Run paced to it.
+    // [8] The reference RTL's clock divider, CLK_DIV_BITS, and Run paced to it.
     console.log('\n[8] The clock, and real time');
     const hzOf = n => { win.rvsimTest.setClkDivBits(n); return ev("window.rvsimTest.cpuHz()"); };
     check('CLK_DIV_BITS divides 100 MHz by 2^N, so 1 is 50 MHz',

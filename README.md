@@ -5,7 +5,7 @@
 # RVEduSim
 
 **A RISC-V simulator for learning computer architecture, from assembly down to your own Verilog processor.**
-Write RV32I(M) assembly or C, watch it run on a single-cycle, multi-cycle or pipelined model, then run the same program on the processor you designed, on a simulated FPGA board.
+Write RV32I(M) assembly or C, watch it run on a single-cycle, multi-cycle or pipelined model, then run the same program on your own Verilog processor, with simulated peripherals matching Nexys 4 / Nexys A7 boards.
 Runs in the browser with nothing to install, or as a desktop app on Windows, macOS (Apple silicon) and Linux with fast native Verilog simulation.
 
 [![Pages](https://github.com/r-panicker/RVEduSim/actions/workflows/pages.yml/badge.svg)](https://github.com/r-panicker/RVEduSim/actions/workflows/pages.yml)
@@ -22,14 +22,16 @@ Runs in the browser with nothing to install, or as a desktop app on Windows, mac
 
 | | |
 |---|---|
-| **One program, two engines** | Run a program on a fast JavaScript model of the processor, or on your own Verilog design, with the same breakpoints, stepping and board. |
+| **One program, two engines** | Run a program on a fast JavaScript model of the processor, or on your own Verilog design, with the same breakpoints, stepping and peripherals. |
 | **See inside the processor** | Single-cycle, multi-cycle and 5-stage pipelined models, with an animated datapath, a pipeline timeline, hazard and forwarding detail, and configurable branch prediction. |
 | **Step forward and back** | By instruction, by C statement or pseudo-instruction, or by clock cycle in the pipeline. Stepping back restores registers, memory and peripherals. |
 | **Test your Verilog** | Simulate your processor with Icarus Verilog, see every signal in the waveform viewer, check the netlist Yosys synthesises from it, and cross-check it against the JavaScript model to find the first instruction where they disagree. |
-| **A board on screen** | A Nexys 4 / Nexys A7 with a Pmod OLED: LEDs, switches, buttons, 7-segment display, UART, OLED and accelerometer, all memory-mapped as on the real board. |
+| **Interactive peripherals** | LEDs, switches, buttons, 7-segment display, UART and accelerometer matching Nexys 4 / Nexys A7 boards, plus a Pmod OLED display. |
 | **Ready for Vivado** | Export `.mem` images and the generated testbench, so the program and inputs you simulated go straight onto the FPGA. |
 
-<img src="docs/images/hdl-waveform.png" alt="A Verilog processor running the DIP-to-LED program: the switches and LEDs on the simulated board, and the processor's signals in the waveform viewer" width="900">
+The MMIO map is defined by the simulator and reference processor/peripheral RTL. An FPGA board does not impose a CPU address map; a hardware design's address decoding and its software must agree.
+
+<img src="docs/images/hdl-waveform.png" alt="A Verilog processor running the DIP-to-LED program: the switches and LEDs in the Peripherals panel, and the processor's signals in the waveform viewer" width="900">
 
 ## Get it
 
@@ -76,7 +78,7 @@ Both run the same simulator. The desktop app runs the Verilog tools natively ins
 
 ## For CG3207
 
-RVEduSim was written for [CG3207](https://nus-cg3207.github.io/), the computer architecture course at the National University of Singapore. The course site documents the board's [peripherals](https://nus-cg3207.github.io/rv_resources/peripherals/) and the [Verilog templates](https://github.com/NUS-CG3207/nus-cg3207.github.io/tree/main/docs/code_templates/Asst_02) that HDL mode expects: a Wrapper module that connects the processor to the board, and the processor's own modules.
+RVEduSim was written for [CG3207](https://nus-cg3207.github.io/), the computer architecture course at the National University of Singapore. The course site documents the [peripherals and their reference RTL interfaces](https://nus-cg3207.github.io/rv_resources/peripherals/) and the [Verilog templates](https://github.com/NUS-CG3207/nus-cg3207.github.io/tree/main/docs/code_templates/Asst_02) that HDL mode expects: a Wrapper module that connects the processor to the peripherals, and the processor's own modules.
 
 ## Build from source
 
@@ -101,6 +103,16 @@ npm --prefix riscv_simulator_tests test
 `npm run check:architecture` verifies application dependency boundaries and production/test separation.
 
 Each suite can be run on its own. Most load the application in jsdom; separate suites cover pure machine logic, Chrome and the desktop app. The suites that need a processor's RTL skip themselves unless `RVSIM_CORE_DIR` names a folder holding `RV.v`, its modules and `Wrapper.v` (see `core_dir.js`). The native engine, Verilator and app suites run on the prebuilt core in `examples/hdl/` without one; they need the desktop app's builds. See [the test guide](riscv_simulator_tests/README.md) for individual commands and prerequisites.
+
+## Acknowledgements
+
+- **Teaching reference and inspiration:** Sarah L. Harris and David Money Harris, *Digital Design and Computer Architecture: RISC-V Edition*. RVEduSim draws inspiration from the book’s architectural ideas, terminology and visual style. Its microarchitecture differs from the designs presented in the book, and its diagrams were independently drawn.
+- **Interface:** [Svelte](https://svelte.dev/) and [TypeScript](https://www.typescriptlang.org/), with [CodeMirror 6](https://codemirror.net/) and [Lezer](https://lezer.codemirror.net/) for the code editor and syntax parsing.
+- **Desktop app:** [Tauri](https://tauri.app/) and [Rust](https://www.rust-lang.org/). [Zig](https://ziglang.org/) supplies a C++ compiler when no system compiler is installed.
+- **C compilation:** [Godbolt Compiler Explorer](https://godbolt.org/).
+- **HDL simulation:** [Icarus Verilog](https://github.com/steveicarus/iverilog), with [Verisim](https://github.com/senolgulgonul/verisim) by [Senol Gulgonul](https://github.com/senolgulgonul) for the browser build, and [Verilator](https://www.veripool.org/verilator/) for native desktop simulation.
+- **Synthesis and post-synthesis checks:** [Yosys](https://github.com/YosysHQ/yosys) and its [YoWASP](https://github.com/YoWASP/yosys) WebAssembly build.
+- **System calls:** [RARS](https://github.com/TheThirdOne/rars) for the `ecall` service conventions.
 
 ## Licence
 

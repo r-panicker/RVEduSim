@@ -1,8 +1,8 @@
 // test_oled_swap_race.js
 // A present is instant here and OLED_STATUS always reads 0, so a program that
-// draws without polling looks correct. On the board it either leaks pixels into
-// the frame being presented or loses them to the copy. The page cannot model
-// that cheaply, so it says so instead - these are the checks that it does.
+// draws without polling looks correct. With the reference OLED controller it
+// either leaks pixels into the frame being presented or loses them to the copy.
+// The page cannot model that cheaply, so it warns instead; these checks verify it.
 
 const fs = require('fs');
 const path = require('path');
@@ -118,7 +118,7 @@ setTimeout(async () => {
     check('and gives the hardware delay in cycles at the current clock', /49,152 cycles at the current clock/.test(unpolled));
     check('the program really did paint after the present', painted());
 
-    console.log('\n[2] The same program with the poll a board needs');
+    console.log('\n[2] The same program with the poll the reference OLED controller needs');
     runSource(SETUP + POLL + TAIL, 60);
     check('the poll loop exits and the program paints', painted());
     check('says nothing', !WARN.test(consoleText()));

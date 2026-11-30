@@ -697,8 +697,8 @@ export function assemble(source: string, startAddr?: number, options: AssembleOp
   asmAlignmentSink = null;
 
   // `ecall` works here because the simulator implements the RARS syscall
-  // services. A processor on the board does not: it has no trap support
-  // and there is no OS or ISR behind it. Say so once per
+  // services. The reference RTL does not implement those services; hardware
+  // needs processor trap support and runtime software. Say so once per
   // assemble, in assembly mode only - every compiled C program ends with
   // the CRT0 shim's exit ecall, which is ours, not the student's.
   if (!fromC) {
@@ -706,10 +706,10 @@ export function assemble(source: string, startAddr?: number, options: AssembleOp
       String(o.native || o.text || '').trim())).length;
     if (ecalls) {
       report(`ℹ️ This program uses ecall (${ecalls} site${ecalls === 1 ? '' : 's'}). ` +
-          `The simulator implements the RARS syscall services, but a processor on ` +
-          `the board does not: it needs trap support in your processor and an OS or ` +
-          `ISR to service the trap, and the Wrapper provides neither. Programs meant ` +
-          `for the board should use the MMIO peripherals instead.`, 'info');
+          `The simulator implements the RARS syscall services; the reference RTL ` +
+          `does not. Hardware needs processor trap support and runtime software ` +
+          `to service the trap. Programs for the reference RTL should use the ` +
+          `MMIO peripherals instead.`, 'info');
     }
   }
 

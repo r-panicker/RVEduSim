@@ -1,5 +1,6 @@
 // The memory map: page size of the sparse memory, the default segment
-// bases, and the addresses of the memory-mapped registers.
+// bases, and the addresses of the memory-mapped registers. Peripheral
+// addresses follow the simulator and reference processor/peripheral RTL.
 
 export const PAGE_BITS = 16;
 export const PAGE_SIZE = 1 << PAGE_BITS;
@@ -28,7 +29,7 @@ export const ACCEL_DATA = 0xFFFF0040;      // RO: [31:24] temperature, [23:16] X
 export const ACCEL_DREADY = 0xFFFF0044;    // RO: bit 0 set when a new reading is ready
 export const CYCLECOUNT = 0xFFFF00A0;      // RO: cycles since reset
 
-// Board I/O
+// LED, switch, button and 7-segment I/O
 export const PERIPH_LED = 0xFFFF0060;      // WO: LED[7:0]
 export const PERIPH_DIP = 0xFFFF0064;      // RO: the 16 switches
 export const PERIPH_PB = 0xFFFF0068;       // RO: the 3 push buttons
