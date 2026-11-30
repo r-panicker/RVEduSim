@@ -1,24 +1,26 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // Inputs changed while a recording is in hand: each goes on the timeline
 // and the run is replayed.
 
+import { ui } from '../machine/state';
 import { hdlStatus } from './engine';
 import { hdlLiveSend } from './live';
 import { hdlWithBusy } from './run';
 import { hdlCurrentCycle, hdlSeek } from './seek';
-import { hdlActivity, hdlConfig, hdlRec } from './state';
+import { HDL_STEP_CYCLES, hdlActivity, hdlRec } from './state';
 import { hdlBuildTrace } from './trace';
-import { ui } from '../machine/state';
 
 // The simulation is deterministic, so a change made while paused can be
 // stamped at the current cycle and the run replayed, from the last
 // checkpoint before it where there is one: everything before that point
 // comes out bit-identical and you keep your place. What lay beyond the
 // change was recorded with the old input and is gone either way, so the
-// new recording reaches one Cycles past it rather than all the way back
-// to where the old one ended.
+// new recording keeps only a small lookahead past it.
 export async function hdlResimulate(keepIdx: number) {
   if (!hdlRec.trace) return;
-  const budget = Math.min(hdlRec.trace.budget, hdlCurrentCycle() + hdlConfig.cycleBudget);
+  const budget = Math.min(hdlRec.trace.budget, hdlCurrentCycle() + HDL_STEP_CYCLES);
   const t = await hdlBuildTrace(budget, { quiet: true });
   if (!t) return;
   hdlSeek(Math.min(keepIdx, t.steps.length));

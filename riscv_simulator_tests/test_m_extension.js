@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 /*
  * RV32M end-to-end: MCycle.v against the JS engine, and both against an
  * independent BigInt reference.
@@ -148,7 +151,7 @@ const dom = new JSDOM(html, {
   runScripts: 'dangerously', resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true;
+    window.__RVSIM_EXTERNAL_CM6 = true;
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -182,8 +185,8 @@ setTimeout(async () => {
 
     // --- 1. The assembler ---------------------------------------------
     console.log('\n[1] The program assembles');
-    win.editor.value = src;
-    const mc = win.assembleOnly();
+    win.rvsimTest.editor.value = src;
+    const mc = win.rvsimTest.assembleOnly();
     check('Assembled (' + (mc ? mc.length : 0) + ' instructions)', Array.isArray(mc) && mc.length > 0);
     const word = w => w.bytes && w.bytes.length === 4
       ? ((w.bytes[0] | (w.bytes[1] << 8) | (w.bytes[2] << 16) | (w.bytes[3] << 24)) >>> 0) : 0;
@@ -197,20 +200,20 @@ setTimeout(async () => {
 
     // --- 2. The JS engine ---------------------------------------------
     console.log('\n[2] The JS functional model');
-    win.resetAll();
-    win.assembleOnly();
+    win.rvsimTest.resetAll();
+    win.rvsimTest.assembleOnly();
     // Step to the halt loop rather than for a fixed count: every step drives a
     // full panel refresh in jsdom, so the spare ones are not free.
     let steps = 0;
     for (; steps < 400; steps++) {
-      const before = win.getPc();
-      win.stepOnce();
-      if (win.getPc() === before) break;
+      const before = win.rvsimTest.getPc();
+      win.rvsimTest.stepOnce();
+      if (win.rvsimTest.getPc() === before) break;
     }
     console.log('     JS reached the halt loop after ' + steps + ' steps, at PC 0x' +
-      (win.getPc() >>> 0).toString(16));
+      (win.rvsimTest.getPc() >>> 0).toString(16));
     check('Reached the halt loop rather than running off the end', steps < 399);
-    const jsMem = slots.map(s => win.readMem(s.addr, 4) >>> 0);
+    const jsMem = slots.map(s => win.rvsimTest.readMem(s.addr, 4) >>> 0);
     let jsBad = 0;
     slots.forEach((s, i) => {
       const want = reference(s.op, s.a, s.b);
@@ -227,10 +230,10 @@ setTimeout(async () => {
     if (!fs.existsSync(path.join(ENGINE, 'ivl.js'))) {
       check('Engine present at ' + ENGINE + ' (set HDL_ENGINE_DIR to override)', false);
     } else {
-      win.hdlSetSources(DESIGN.map(n => ({ name: n, src: fs.readFileSync(path.join(RV, n), 'utf8') })));
-      const tb = win.hdlBuildTestbench({ regBankPath: win.hdlDiscoverRegBank() });
+      win.rvsimTest.hdlSetSources(DESIGN.map(n => ({ name: n, src: fs.readFileSync(path.join(RV, n), 'utf8') })));
+      const tb = win.rvsimTest.hdlBuildTestbench({ regBankPath: win.rvsimTest.hdlDiscoverRegBank() });
       const wrapperSrc = fs.readFileSync(path.join(RV, 'Wrapper.v'), 'utf8');
-      const mem = win.hdlMemFiles(wrapperSrc);
+      const mem = win.rvsimTest.hdlMemFiles(wrapperSrc);
       const icarus = await makeIcarus(tb);
       check('Design and testbench compile', icarus.ok);
 
@@ -242,7 +245,7 @@ setTimeout(async () => {
           'AA_DMEM.mem': mem.files['AA_DMEM.mem'],
           'stim.mem': '', 'uart_rx.mem': ''
         });
-        const trace = win.hdlParseTrace(out);
+        const trace = win.rvsimTest.hdlParseTrace(out);
         check('Trace captured (' + trace.steps.length + ' instructions)', trace.steps.length > 100);
 
         // Last write wins, as in memory.
@@ -306,18 +309,19 @@ setTimeout(async () => {
         const refDir = path.join(ROOT, 'examples', 'hdl');
         const refFiles = ['Wrapper.v', 'RV_reference.v']
           .map(n => ({ name: n, src: fs.readFileSync(path.join(refDir, n), 'utf8') }));
-        check('The Wrapper copy is identical to RV/Wrapper.v',
-          refFiles[0].src === fs.readFileSync(path.join(RV, 'Wrapper.v'), 'utf8'));
+        const wrapperBody = src => src.replace(/\/\*[\s\S]*?\*\//, '').trim();
+        check('The Wrapper implementation matches RV/Wrapper.v',
+          wrapperBody(refFiles[0].src) === wrapperBody(fs.readFileSync(path.join(RV, 'Wrapper.v'), 'utf8')));
         check('Internal names are gone (no ALU1 / Src_A / shifted_op1)',
           !/\b(ALU1|Src_A|shifted_op1|temp_sum|MCycleOp)\b/.test(refFiles[1].src));
 
-        win.hdlSetSources(refFiles);
-        const refPath = win.hdlDiscoverRegBank();
+        win.rvsimTest.hdlSetSources(refFiles);
+        const refPath = win.rvsimTest.hdlDiscoverRegBank();
         check('The register file survived the flattening: ' + refPath,
           refPath === 'dut.RV1.RegFile1.RegBank');
 
         const refIcarus = await makeIcarus(
-          win.hdlBuildTestbench({ regBankPath: refPath }), refFiles);
+          win.rvsimTest.hdlBuildTestbench({ regBankPath: refPath }), refFiles);
         check('The reference core compiles against the fixed Wrapper', refIcarus.ok);
         if (refIcarus.ok) {
           const refOut = await refIcarus.run(['+CYCLES=6000'], {
@@ -325,7 +329,7 @@ setTimeout(async () => {
             'AA_DMEM.mem': mem.files['AA_DMEM.mem'],
             'stim.mem': '', 'uart_rx.mem': ''
           });
-          const refTrace = win.hdlParseTrace(refOut);
+          const refTrace = win.rvsimTest.hdlParseTrace(refOut);
           const refHw = new Map();
           for (const st of refTrace.steps) for (const w of st.memw) refHw.set(w[0] >>> 0, w[2] >>> 0);
           check('It runs the same RV32M program to the same ' + slots.length + ' results',

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // The single-cycle processor's control and arithmetic as the course's RTL
 // computes them: the decoder's table (Decoder.v), the immediate extender
 // (Extend.v), the ALU with its flags (ALU.v) and the PC logic (PC_Logic.v).

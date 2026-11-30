@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Rajesh Panicker
+# SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 # Output of Circle_delay_accel.c when compiled using RISC-V rv32gc clang 20.1.0 (C language, not C++) with -Os directive (via godbolt.org)
 
 # Make sure all instructions used below (many are pseudoinstructions, assemble and check for real instructions) are implemented in your HDL.

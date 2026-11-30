@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // The memory-mapped registers: one table giving each register's address,
 // the name the Memory view shows above it, its access, the Peripherals
 // section a program touching it unfolds, and what a read or a write does.

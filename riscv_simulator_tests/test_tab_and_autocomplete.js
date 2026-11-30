@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require('jsdom');
@@ -11,10 +14,9 @@ const dom = new JSDOM(html, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -42,7 +44,7 @@ const win = dom.window;
 setTimeout(() => {
   try {
     console.log('Testing CodeMirror 6 instance...');
-    const cm = win.editorState.cm;
+    const cm = win.rvsimTest.editorState.cm;
     if (!cm) throw new Error('cmEditor not initialized');
 
     // Test 1: Tab behavior on collapsed cursor after a word
@@ -80,19 +82,19 @@ setTimeout(() => {
 
     // Test 2: Assembly Line Context for Operands & Active Instruction Docs
     console.log('\n--- Test 2: Assembly Line Context for Operands ---');
-    const ctx0 = win.getAssemblyLineContext('addi ');
+    const ctx0 = win.rvsimTest.getAssemblyLineContext('addi ');
     console.log("Context for 'addi ':", ctx0);
     if (ctx0.context !== 'OPERAND' || ctx0.activeMnemonic !== 'addi' || ctx0.operandIndex !== 0) {
       throw new Error("Failed context for 'addi '");
     }
 
-    const ctx1 = win.getAssemblyLineContext('addi x1, ');
+    const ctx1 = win.rvsimTest.getAssemblyLineContext('addi x1, ');
     console.log("Context for 'addi x1, ':", ctx1);
     if (ctx1.context !== 'OPERAND' || ctx1.activeMnemonic !== 'addi' || ctx1.operandIndex !== 1) {
       throw new Error("Failed context for 'addi x1, '");
     }
 
-    const ctx2 = win.getAssemblyLineContext('addi x1, x2, ');
+    const ctx2 = win.rvsimTest.getAssemblyLineContext('addi x1, x2, ');
     console.log("Context for 'addi x1, x2, ':", ctx2);
     if (ctx2.context !== 'OPERAND' || ctx2.activeMnemonic !== 'addi' || ctx2.operandIndex !== 2) {
       throw new Error("Failed context for 'addi x1, x2, '");
@@ -119,8 +121,8 @@ setTimeout(() => {
     };
 
     // Find riscvAutocomplete function or call it via CM6
-    const allCandidates = [...win.extractEditorSymbols(cm.state.doc.toString()), ...win.RISCV_AUTOCOMPLETE_DOCS];
-    const activeInstDoc = win.RISCV_AUTOCOMPLETE_DOCS.find(d => d.name === 'addi');
+    const allCandidates = [...win.rvsimTest.extractEditorSymbols(cm.state.doc.toString()), ...win.rvsimTest.RISCV_AUTOCOMPLETE_DOCS];
+    const activeInstDoc = win.rvsimTest.RISCV_AUTOCOMPLETE_DOCS.find(d => d.name === 'addi');
     console.log('Found active instruction doc for addi:', activeInstDoc ? activeInstDoc.format : 'null');
     if (!activeInstDoc) throw new Error('Could not find activeInstDoc for addi');
 
@@ -128,15 +130,15 @@ setTimeout(() => {
 
     // Test 4: Format Signature Helper Function
     console.log('\n--- Test 4: Format Active Instruction Signature Highlights ---');
-    const sig0 = win.formatActiveInstructionSignature(activeInstDoc.format, 0);
+    const sig0 = win.rvsimTest.formatActiveInstructionSignature(activeInstDoc.format, 0);
     console.log('Highlighted param 1 (rd):', sig0);
     if (!sig0.includes('rd') || !sig0.includes('underline')) throw new Error('Signature highlight for param 1 failed');
 
-    const sig1 = win.formatActiveInstructionSignature(activeInstDoc.format, 1);
+    const sig1 = win.rvsimTest.formatActiveInstructionSignature(activeInstDoc.format, 1);
     console.log('Highlighted param 2 (rs1):', sig1);
     if (!sig1.includes('rs1') || !sig1.includes('underline')) throw new Error('Signature highlight for param 2 failed');
 
-    const sig2 = win.formatActiveInstructionSignature(activeInstDoc.format, 2);
+    const sig2 = win.rvsimTest.formatActiveInstructionSignature(activeInstDoc.format, 2);
     console.log('Highlighted param 3 (imm):', sig2);
     if (!sig2.includes('imm') || !sig2.includes('underline')) throw new Error('Signature highlight for param 3 failed');
     console.log('✅ Signature highlight formatting works flawlessly across all operand indices!');

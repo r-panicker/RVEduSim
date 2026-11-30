@@ -1,64 +1,31 @@
-// Main execution control: the cycle model, the Settings modal (Compiler,
-// Linker, Simulator), memory-image downloads, current-line highlighting,
-// breakpoints, assembly and single-instruction execution.
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+// Assembly preparation, instruction execution, breakpoints and editor markers.
 
 import { assemble } from '../asm/assembler';
 import { cProgram } from '../c/state';
-import { hdlCyclesFor } from '../hdl/engine';
-import { hdlSyncReferenceWrapperDepths } from '../hdl/memory-images';
-import { hdlUpdateStatsBar } from '../hdl/shared-ui';
-import { HDL_CYCLES_DEFAULT, hdlBuild } from '../hdl/state';
-import { hdlFindWrapper } from '../hdl/verilog';
+import { errorMessage } from '../errors';
+import { hdlIsActive } from '../hdl/state';
 import { INSTRUCTIONS, PSEUDO_INSTRUCTIONS } from '../isa/instructions';
+import { instrCycles } from '../machine/cycles';
 import { decodeAndExecute, fetchInstruction } from '../machine/execute';
 import { readMem } from '../machine/memory';
-import { DEFAULT_BASE, DEFAULT_DATA_BASE } from '../machine/memory-map';
-import { PIPE_BP_DEFAULT, PIPE_HAZ_DEFAULT, pipeline } from '../machine/pipeline';
-import { cpu, layout, program, run, uart, ui, type CycleConfig, type MachineLine, type PlacedLine } from '../machine/state';
+import { pipeline } from '../machine/pipeline';
+import { cpu, layout, program, run, uart, ui, type MachineLine } from '../machine/state';
 import { uartTickDelivery } from '../machine/uart';
-import { updateDisassembly, updateMachineCode } from './disassembly';
-import { RISCV_INSTRUCTIONS_SET, editor, log, setExecLineEffect, setPipeStagesEffect, setStatus } from './editor';
+import { log, setStatus } from './console';
+import { updateDisassembly } from './disassembly';
+import { RISCV_INSTRUCTIONS_SET, setExecLineEffect, setPipeStagesEffect, updateLineNumbers } from './editor';
+import { editor } from './editor-document';
 import { editorState } from './editor-state';
-import { EXAMPLE_DEPTHS, invalidateCompiledProgram } from './examples-language';
 import { updateMemoryView } from './memory-register-views';
-import { updateLineNumbers } from './panels';
-import { updatePeripherals } from './peripherals';
-import { pipeInitControls, pipeSetMode, pipeSyncControls } from './pipeline-controls';
-import { assembleOnly, resetAll } from './run-control';
-import { hdlDownloadTestbench, hdlDownloadVcd, hdlRefreshRegPathHint, hdlShowCycles, setHdlDetail, setHdlRegPath, setHdlSimulator } from './waveform';
-import { byId } from './dom';
-import { errorMessage } from '../errors';
+import { setUartStatusNote, updatePeripherals } from './peripherals';
 
-export function instrCycles(instr32: number) {
-  const opcode = instr32 & 0x7F;
-  const funct7 = (instr32 >>> 25) & 0x7F;
-  switch (opcode) {
-    case 0b0000011: return run.cycleConfig.load;                    // loads
-    case 0b0100011: case 0b0100111: return run.cycleConfig.store;   // stores
-    case 0b1100011: return run.cycleConfig.branch;                  // branches
-    case 0b1101111: case 0b1100111: return run.cycleConfig.jump;     // jumps
-    case 0b0110011: return funct7 === 0b0000001 ? run.cycleConfig.muldiv : run.cycleConfig.basic;
-    case 0b1010011: return run.cycleConfig.fp;                      // FP
-    case 0b0101111: return run.cycleConfig.load;                    // atomic ≈ load/store
-    case 0b1110011: return run.cycleConfig.system;                  // system / ecall
-    default: return run.cycleConfig.basic;
-  }
-}
+let execMarkerSuppressed = false;
 
-// The program counter is the number you actually watch while stepping, so
-// it lives in the always-on metrics run rather than only in the status
-// message, which any later message overwrites.
-export function formatPC() {
-  return '0x' + ((typeof cpu.pc === 'number' ? cpu.pc : 0) >>> 0).toString(16).padStart(8, '0');
-}
-
-export function updateStats() {
-  const el = byId('statsBar');
-  if (el) {
-    el.innerHTML = `Cycles: ${cpu.totalCycles} &nbsp;|&nbsp; Instr: ${cpu.instructionCount}` +
-      ` &nbsp;|&nbsp; PC: <span class="stat-pc">${formatPC()}</span>`;
-  }
-  hdlUpdateStatsBar();
+function executionActive() {
+  return run.running || (ui.engine === 'hdl' && hdlIsActive());
 }
 
 export function hideExecMarker() {
@@ -68,452 +35,6 @@ export function hideExecMarker() {
       effects: [setExecLineEffect.of(-1), setPipeStagesEffect.of([])]
     });
   }
-}
-
-// Cycle configuration
-export const CYCLE_FIELD_DEFS: [keyof CycleConfig, string][] = [
-  ['basic', 'ALU / Shift / LUI / AUIPC'],
-  ['muldiv', 'Multiply / Divide (M-extension)'],
-  ['load', 'Load (LW / LH / FLW / FLD)'],
-  ['store', 'Store (SW / SH / FSW / FSD)'],
-  ['branch', 'Branch (BEQ / BNE …)'],
-  ['jump', 'Jumps (JAL / JALR)'],
-  ['fp', 'Floating-Point Ops'],
-  ['system', 'System (ECALL / EBREAK)']
-];
-
-// Statement Stepping reaches both engines, so it is offered on both tabs.
-// The two checkboxes are the same setting, and are kept identical.
-export const STMT_STEP_IDS = ['simStatementStep'];
-export function syncStatementStepBoxes() {
-  STMT_STEP_IDS.forEach(id => {
-    const el = byId<HTMLInputElement>(id);
-    if (el) el.checked = !!run.statementStepping;
-  });
-}
-
-export function buildCyclesPanel() {
-  pipeInitControls();
-  STMT_STEP_IDS.forEach(id => {
-    const el = byId<HTMLInputElement>(id);
-    if (!el) return;
-    el.checked = !!run.statementStepping;
-    el.onchange = () => { run.statementStepping = el.checked; syncStatementStepBoxes(); };
-  });
-
-  const maxInstrEl = byId<HTMLInputElement>('simMaxInstrPerRun');
-  if (maxInstrEl) {
-    maxInstrEl.value = String((typeof run.maxInstructions === 'number' && run.maxInstructions > 0) ? run.maxInstructions : 100000000);
-    maxInstrEl.onchange = () => {
-      const v = parseInt(maxInstrEl.value, 10);
-      run.maxInstructions = (v > 0) ? v : 100000000;
-      maxInstrEl.value = String(run.maxInstructions);
-    };
-  }
-
-  const body = byId('cyclesConfigBody');
-  let html = '';
-  for (const [key, label] of CYCLE_FIELD_DEFS) {
-    html += '<div class="cycle-field"><label for="cf-' + key + '">' + label + '</label>' +
-      '<input id="cf-' + key + '" type="number" min="1" max="1000" value="' + run.cycleConfig[key] + '"></div>';
-  }
-  body.innerHTML = html;
-  for (const [key] of CYCLE_FIELD_DEFS) {
-    const input = byId<HTMLInputElement>('cf-' + key);
-    input.addEventListener('change', () => {
-      const v = parseInt(input.value, 10);
-      run.cycleConfig[key] = (v > 0 && v <= 1000) ? v : 1;
-      input.value = String(run.cycleConfig[key]);
-    });
-  }
-}
-
-export function resetCyclesConfig() {
-  run.cycleConfig.basic = 1;
-  run.cycleConfig.muldiv = 2;
-  run.cycleConfig.load = 2;
-  run.cycleConfig.store = 2;
-  run.cycleConfig.branch = 1;
-  run.cycleConfig.jump = 1;
-  run.cycleConfig.fp = 4;
-  run.cycleConfig.system = 1;
-  run.statementStepping = false;
-  run.maxInstructions = 100000000;
-  pipeline.hazards = Object.assign({}, PIPE_HAZ_DEFAULT);
-  pipeline.predictor = Object.assign({}, PIPE_BP_DEFAULT);
-  pipeSetMode(false);
-  buildCyclesPanel();
-  setStatus('Simulator settings reset to defaults', 'success');
-}
-
-// --- Settings modal (Compiler, Linker, Simulator) ---
-// The Simulation tab shows the active engine's settings only.
-export function refreshSimSettingsScope() {
-  const hdl = (typeof ui.engine !== 'undefined' && ui.engine === 'hdl');
-  const js = byId('simGroupJs'), hw = byId('simGroupHdl');
-  if (js) js.hidden = hdl;
-  if (hw) hw.hidden = !hdl;
-  pipeSyncControls();
-}
-
-// Assembled here rather than written into the page, so the address is not
-// there for a scraper to find.
-export function sendFeedback() {
-  const to = ['rajesh', 'nus.edu.sg'].join('@');
-  window.location.href = 'mailto:' + to + '?subject=' + encodeURIComponent('RISC-V simulator feedback');
-}
-
-// Visits are counted by GoatCounter (goatcounter.com): open source, no
-// cookies, ads or banners. Its image request counts the visit without
-// running any of its script here; the total is shown in Credits. Empty
-// turns it off. Nothing is sent from a local copy (file:, localhost).
-export const GOATCOUNTER_SITE = 'cg3207sim';
-export function visitCounterOn() {
-  const h = location.hostname;
-  return !!GOATCOUNTER_SITE && /^https?:$/.test(location.protocol) &&
-    h !== 'localhost' && h !== '127.0.0.1' && h !== '[::1]' && !h.endsWith('.localhost');
-}
-export function countVisit() {
-  if (!visitCounterOn()) return;
-  const img = new Image();
-  img.referrerPolicy = 'no-referrer-when-downgrade';
-  img.src = 'https://' + GOATCOUNTER_SITE + '.goatcounter.com/count?p=' +
-    encodeURIComponent(location.pathname) + '&r=' + encodeURIComponent(document.referrer) + '&rnd=' + Date.now();
-}
-export function showVisitCount() {
-  const el = byId('visitCount');
-  if (!el || !visitCounterOn()) return;
-  fetch('https://' + GOATCOUNTER_SITE + '.goatcounter.com/counter/' + encodeURIComponent(location.pathname) + '.json')
-    .then(r => r.ok ? r.json() : null)
-    .then((j: { count?: number } | null) => { if (j && j.count) { el.textContent = j.count + ' visits'; el.hidden = false; } })
-    .catch(() => { /* offline, or the site not set up: say nothing */ });
-}
-
-export function openCreditsModal() {
-  showVisitCount();
-  const ov = byId('creditsOverlay');
-  if (ov) { ov.classList.add('open'); ov.style.display = ''; }
-}
-
-export function openBpFigure() {
-  const ov = byId('bpFigOverlay');
-  if (ov) ov.classList.add('open');
-}
-
-export function closeBpFigure() {
-  const ov = byId('bpFigOverlay');
-  if (ov) ov.classList.remove('open');
-}
-
-export function closeCreditsModal() {
-  const ov = byId('creditsOverlay');
-  if (ov) { ov.classList.remove('open'); ov.style.display = ''; }
-}
-
-export function openSettingsModal(initialTab = 'compiler') {
-  const ov = byId('settingsOverlay');
-  if (!ov) return;
-  buildMemSegmentsPanel();
-  buildCyclesPanel();
-  refreshSimSettingsScope();
-  switchSettingsTab(initialTab);
-  ov.classList.add('open');
-  ov.style.display = '';
-}
-
-export function closeSettingsModal() {
-  const ov = byId('settingsOverlay');
-  if (ov) {
-    ov.classList.remove('open');
-    ov.style.display = '';
-  }
-}
-
-export function switchSettingsTab(tabName: string) {
-  ui.settingsTab = tabName;
-  document.querySelectorAll('.settings-tab-btn').forEach(btn => btn.classList.remove('active'));
-  document.querySelectorAll('.settings-tab-content').forEach(c => c.classList.remove('active'));
-
-  const activeBtn = document.getElementById('settingsTabBtn-' + tabName);
-  const activeContent = document.getElementById('settingsContent-' + tabName);
-  if (activeBtn) activeBtn.classList.add('active');
-  if (activeContent) activeContent.classList.add('active');
-}
-
-export function parseHexAddr(str: string, fallback: number) {
-  let v = parseInt(String(str || '').trim(), 16);
-  if (isNaN(v) || v < 0) v = fallback;
-  return v & ~3; // word align
-}
-
-export function updateLinkerStackPreview() {
-  const g = (id: string) => {
-    const el = byId<HTMLInputElement>(id);
-    return el ? el.value : '';
-  };
-  const dBase = parseHexAddr(g('ms-data'), layout.dataBase);
-  const dSize = parseHexAddr(g('ms-datasize'), layout.dataSize);
-  const stackTop = (dBase + dSize) >>> 0;
-  const stackInput = byId<HTMLInputElement>('ms-stack');
-  if (stackInput) {
-    stackInput.value = '0x' + stackTop.toString(16);
-  }
-}
-
-// An example declares the two memory depths it needs in examples/index.txt.
-// The Linker segment sizes follow from them, and the stack pointer the C
-// startup shim loads follows from the data size, so selecting an example is
-// enough to set up a layout the program actually fits in.
-export function applyExampleMemoryConfig(key: string) {
-  const d = EXAMPLE_DEPTHS[key];
-  if (!d) return;
-  const newCode = Math.pow(2, d.irom) >>> 0;
-  const newData = Math.pow(2, d.dmem) >>> 0;
-  if (layout.codeSize === newCode && layout.dataSize === newData) return;
-  const stackWasDefault = layout.stackBase === ((layout.dataBase + layout.dataSize) >>> 0);
-  layout.codeSize = newCode;
-  layout.dataSize = newData;
-  if (stackWasDefault) layout.stackBase = (layout.dataBase + layout.dataSize) >>> 0;
-  buildMemSegmentsPanel();
-  hdlSyncReferenceWrapperDepths();
-  log('Memory layout for this example: IROM_DEPTH_BITS ' + d.irom + ' (code segment 0x' +
-      newCode.toString(16) + '), DMEM_DEPTH_BITS ' + d.dmem + ' (data segment 0x' +
-      newData.toString(16) + '), stack top 0x' + (layout.stackBase >>> 0).toString(16) +
-      '. Change these in Settings → Linker, and in Wrapper, if you change the program.', 'info');
-}
-
-export function buildMemSegmentsPanel() {
-  const codeEl = byId<HTMLInputElement>('ms-code');
-  const codeSizeEl = byId<HTMLInputElement>('ms-codesize');
-  const dataEl = byId<HTMLInputElement>('ms-data');
-  const dataSizeEl = byId<HTMLInputElement>('ms-datasize');
-  const stackEl = byId<HTMLInputElement>('ms-stack');
-  const mmioEl = byId<HTMLInputElement>('ms-mmio');
-
-  if (codeEl) codeEl.value = '0x' + (layout.baseAddress >>> 0).toString(16);
-  if (codeSizeEl) codeSizeEl.value = '0x' + (layout.codeSize >>> 0).toString(16);
-  if (dataEl) dataEl.value = '0x' + (layout.dataBase >>> 0).toString(16);
-  if (dataSizeEl) dataSizeEl.value = '0x' + (layout.dataSize >>> 0).toString(16);
-  if (stackEl) stackEl.value = '0x' + (layout.stackBase >>> 0).toString(16);
-  if (mmioEl) mmioEl.value = '0x' + (layout.mmioBase >>> 0).toString(16);
-}
-
-export function getCyclesFromPanel() {
-  for (const [key] of CYCLE_FIELD_DEFS) {
-    const el = byId<HTMLInputElement>('cf-' + key);
-    if (el) {
-      const v = parseInt(el.value, 10);
-      run.cycleConfig[key] = (v > 0 && v <= 1000) ? v : 1;
-    }
-  }
-}
-
-export function applyAndCloseSettings() {
-  // 1. Apply Linker / Memory Segments
-  const g = (id: string) => {
-    const el = byId<HTMLInputElement>(id);
-    return el ? el.value : '';
-  };
-  // Only a changed memory layout needs the program reassembled;
-  // reloading otherwise would discard an HDL recording for nothing.
-  // Compared unsigned: the word-align mask turns an address at or above
-  // 0x80000000 (the MMIO base) negative.
-  const layoutKey = () => [layout.baseAddress, layout.codeSize, layout.dataBase, layout.dataSize, layout.stackBase, layout.mmioBase]
-    .map(v => v >>> 0).join(',');
-  const layoutBefore = layoutKey();
-  layout.baseAddress = parseHexAddr(g('ms-code'), layout.baseAddress);
-  layout.codeSize = parseHexAddr(g('ms-codesize'), layout.codeSize);
-  layout.dataBase = parseHexAddr(g('ms-data'), layout.dataBase);
-  layout.dataSize = parseHexAddr(g('ms-datasize'), layout.dataSize);
-  const defaultStack = (layout.dataBase + layout.dataSize) >>> 0;
-  layout.stackBase = parseHexAddr(g('ms-stack'), defaultStack);
-  layout.mmioBase = parseHexAddr(g('ms-mmio'), layout.mmioBase);
-
-  const memAddrEl = byId<HTMLInputElement>('memAddr');
-  if (memAddrEl) memAddrEl.value = '0x' + (layout.baseAddress >>> 0).toString(16);
-
-  // 2. Apply Simulator CPI, Statement Stepping & Max Instructions
-  getCyclesFromPanel();
-  // Either copy is authoritative; they are mirrored on change.
-  const stmtEl = byId<HTMLInputElement>('simStatementStep');
-  if (stmtEl) run.statementStepping = stmtEl.checked;
-  syncStatementStepBoxes();
-
-  const maxInstrEl = byId<HTMLInputElement>('simMaxInstrPerRun');
-  if (maxInstrEl) {
-    const v = parseInt(maxInstrEl.value, 10);
-    run.maxInstructions = (v > 0) ? v : 100000000;
-    maxInstrEl.value = String(run.maxInstructions);
-  }
-
-  closeSettingsModal();
-  if (layoutKey() !== layoutBefore) reloadAfterLayoutChange();
-  setStatus('Settings updated successfully', 'success');
-}
-
-export function resetCurrentSettingsTab() {
-  if (ui.settingsTab === 'compiler') {
-    const compSelect = byId<HTMLSelectElement>('godboltCompilerSelect');
-    const optSelect = byId<HTMLSelectElement>('godboltOptSelect');
-    const archInput = byId<HTMLInputElement>('godboltArchFlags');
-    const useMCheck = byId<HTMLInputElement>('godboltUseM');
-    const flags = () => [compSelect, optSelect, archInput].map(el => el ? el.value : '').join('|') +
-      (useMCheck && useMCheck.checked ? '|M' : '');
-    const before = flags();
-    if (compSelect) compSelect.value = 'rv32-cclang2010';
-    if (optSelect) optSelect.value = '-O0';
-    if (useMCheck) useMCheck.checked = false;
-    if (archInput) archInput.value = '-march=rv32i -mabi=ilp32';
-    // Setting a value from script raises no change event, so the
-    // watchers that retire a stale build have to be stood in for.
-    if (flags() !== before) invalidateCompiledProgram('Compiler settings');
-    setStatus('Compiler settings reset to defaults (Clang 20.1, -O0)', 'info');
-  } else if (ui.settingsTab === 'linker') {
-    // Only the fields: Apply compares them against the live layout to
-    // decide whether to reassemble, so it must still see the old one.
-    const set = (id: string, v: number) => {
-      const el = byId<HTMLInputElement>(id);
-      if (el) el.value = '0x' + (v >>> 0).toString(16);
-    };
-    set('ms-code', DEFAULT_BASE);
-    set('ms-codesize', 0x200);
-    set('ms-data', DEFAULT_DATA_BASE);
-    set('ms-datasize', 0x200);
-    set('ms-stack', DEFAULT_DATA_BASE + 0x200);
-    set('ms-mmio', 0xFFFF0000);
-    setStatus('Linker defaults filled in - Apply to use them', 'info');
-  } else if (ui.settingsTab === 'simulator' && ui.engine !== 'hdl') {
-    resetCyclesConfig();
-  } else if (ui.settingsTab === 'simulator') {
-    // Settings only - the loaded sources are the user's work, and Clear
-    // files is right there for them.
-    const set = (id: string, v: string) => {
-      const el = byId<HTMLInputElement | HTMLSelectElement>(id);
-      if (el) el.value = v;
-    };
-    Object.assign(hdlCyclesFor, HDL_CYCLES_DEFAULT);
-    set('hdlGeneration', '2005');
-    set('hdlRegPath', '');
-    setHdlSimulator('icarus');
-    setHdlDetail('full', true);
-    hdlShowCycles();
-    setHdlRegPath();
-    hdlRefreshRegPathHint();
-    setStatus('HDL settings reset to defaults (sources kept)', 'info');
-  }
-}
-
-// The Settings modal itself is not exported; these two are, and are the
-// only handle anything outside the page has on it.
-export function toggleCompilerConfigPanel() { openSettingsModal('compiler'); }
-export function closeCompilerConfigPanel() { closeSettingsModal(); }
-
-// Reset execution state, then re-assemble and load the program so the memory
-// view reflects the current segment addresses.
-export function reloadAfterLayoutChange() {
-  resetAll();
-  if (editor.value.trim()) {
-    assembleOnly();
-  }
-}
-
-export function downloadTextFile(name: string, text: BlobPart) {
-  const blob = new Blob([text], { type: 'text/plain' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
-// Build a Verilog $readmemh-format dump of code and data memories.
-export function buildMemFileText(items: PlacedLine[]) {
-  if (!items.length) return '';
-  let result = '';
-  let lastAddr = -1;
-  for (const item of items) {
-    const wordCount = Math.max(1, Math.ceil(item.bytes.length / 4));
-    for (let w = 0; w < wordCount; w++) {
-      const addr = item.address + w * 4;
-      if (addr !== lastAddr + 4) {
-        // Comment out the @ address directive in Verilog .mem format (relative addressing handled elsewhere)
-        result += '// @' + addr.toString(16).padStart(8, '0').toUpperCase() + '\n';
-      }
-      const b = item.bytes;
-      const word = (b[w * 4] || 0) | ((b[w * 4 + 1] || 0) << 8) | ((b[w * 4 + 2] || 0) << 16) | ((b[w * 4 + 3] || 0) << 24);
-      result += (word >>> 0).toString(16).padStart(8, '0').toUpperCase() + '\n';
-      lastAddr = addr;
-    }
-  }
-  return result;
-}
-
-export function segmentItems(isData: boolean) {
-  return program.machineCode
-    .filter((i): i is PlacedLine => !i.error && !!i.bytes && (i.address >= layout.dataBase) === isData)
-    .sort((a, b) => a.address - b.address);
-}
-
-export function dumpSegment(isData: boolean) {
-  const items = segmentItems(isData);
-  const what = isData ? 'data' : 'text';
-  if (!items.length) { setStatus(`No ${isData ? 'data' : 'code'} segment loaded`, 'error'); return; }
-  const name = isData ? 'AA_DMEM.mem' : 'AA_IROM.mem';
-  downloadTextFile(name, buildMemFileText(items));
-  setStatus(`Dumped ${what} memory segment to ${name}`, 'success');
-}
-
-// Everything the page can hand back as a file. `ready` decides whether the
-// entry is offered; picking one saves it and the menu snaps back to its
-// label, so it reads as a menu of actions rather than a setting.
-export const DOWNLOADS: Record<string, { ready: () => boolean; save: () => void }> = {
-  irom: {
-    ready: () => segmentItems(false).length > 0,
-    save: () => dumpSegment(false)
-  },
-  dmem: {
-    ready: () => segmentItems(true).length > 0,
-    save: () => dumpSegment(true)
-  },
-  tb: {
-    ready: () => !!hdlFindWrapper(),
-    save: () => hdlDownloadTestbench()
-  },
-  vcd: {
-    ready: () => !!hdlBuild.lastVcd,
-    save: () => hdlDownloadVcd()
-  }
-};
-
-export function refreshDownloadMenu() {
-  const sel = byId<HTMLSelectElement>('downloadSelect');
-  if (!sel) return;
-  for (const opt of sel.options) {
-    if (!opt.value) continue;
-    const d = DOWNLOADS[opt.value];
-    opt.disabled = !(d && d.ready());
-  }
-}
-
-export function handleDownloadPick(sel: { value: string; }) {
-  const d = DOWNLOADS[sel.value];
-  sel.value = '';
-  if (d) d.save();
-}
-
-export function saveFile() {
-  const content = editor.value;
-  if (!content.trim()) { setStatus('Editor is empty — nothing to save', 'error'); return; }
-  const defaultExt = (editorState.language === 'c') ? '.c' : '.asm';
-  let filename = editorState.fileName || ('program' + defaultExt);
-  if (!filename.toLowerCase().endsWith('.asm') && !filename.toLowerCase().endsWith('.s') && !filename.toLowerCase().endsWith('.c') && !filename.toLowerCase().endsWith('.h') && !filename.toLowerCase().endsWith('.txt')) {
-    filename += defaultExt;
-  }
-  downloadTextFile(filename, content);
-  setStatus(`Saved ${filename}`, 'success');
 }
 
 export function sourceLineForPc(addr: number): number {
@@ -545,12 +66,28 @@ export function pipeStageLines() {
 
 export function highlightCurrentLine() {
   if (!editorState.cm) return;
+  if (executionActive()) {
+    if (!execMarkerSuppressed) {
+      editorState.cm.dispatch({
+        effects: [setExecLineEffect.of(-1), setPipeStagesEffect.of([])]
+      });
+      execMarkerSuppressed = true;
+    }
+    return;
+  }
+  execMarkerSuppressed = false;
   editorState.cm.dispatch({
     effects: [setExecLineEffect.of(run.currentLine), setPipeStagesEffect.of(pipeStageLines())]
   });
   if (run.currentLine >= 1 && run.currentLine <= editorState.cm.state.doc.lines) {
     centreEditorLine(editorState.cm.state.doc.line(run.currentLine).from);
   }
+}
+
+// Run transitions clear the marker once and restore it at the paused PC.
+// Intermediate snapshots leave CodeMirror and the reader's scroll position alone.
+export function syncExecMarker() {
+  if (executionActive() || execMarkerSuppressed) highlightCurrentLine();
 }
 
 // CodeMirror's scrollIntoView also scrolls every scrollable ancestor, so
@@ -641,9 +178,9 @@ export function findNextValidInstructionLine(targetLine: number) {
     if (!m) return false;
     const mnem = m[1].toLowerCase();
 
-    if (typeof INSTRUCTIONS !== 'undefined' && INSTRUCTIONS[mnem]) return true;
-    if (typeof PSEUDO_INSTRUCTIONS !== 'undefined' && PSEUDO_INSTRUCTIONS[mnem]) return true;
-    if (typeof RISCV_INSTRUCTIONS_SET !== 'undefined' && RISCV_INSTRUCTIONS_SET.has(mnem)) return true;
+    if ((INSTRUCTIONS[mnem])) return true;
+    if ((PSEUDO_INSTRUCTIONS[mnem])) return true;
+    if ((RISCV_INSTRUCTIONS_SET.has(mnem))) return true;
 
     return false;
   }
@@ -716,7 +253,6 @@ export function prepareAssembly() {
     }
     if (hasError) {
       setStatus('Assembly failed — see errors below', 'error');
-      updateMachineCode();
       updateDisassembly();
       return null;
     }
@@ -732,9 +268,11 @@ export function executeOne() {
   const addr = cpu.pc;
   const instr32 = fetchInstruction(addr);
   if (instr32 === 0) { cpu.pc += 4; return; }
-  cpu.totalCycles += pipeline.arch === 'multi' ? instrCycles(instr32) : 1;
   cpu.instructionCount++;
+  // Counted after the instruction, so one that reads CYCLECOUNT sees the
+  // cycles before it, as on the hardware: the first instruction reads 0.
   cpu.pc = decodeAndExecute(instr32, addr);
+  cpu.totalCycles += pipeline.arch === 'multi' ? instrCycles(instr32) : 1;
   cpu.lastChangedReg = cpu.lastExecutedRd;
   uartClockTick();
 }
@@ -745,15 +283,7 @@ export function uartClockTick() {
     const before = uart.pending.length;
     uartTickDelivery();
     if (uart.pending.length !== before) {
-      if (!uart.pending.length) {
-        const btn = byId<HTMLButtonElement>('uartSendBtn');
-        const statusEl = byId('uartAutoSendStatus');
-        if (btn) {
-          btn.innerText = 'Send';
-          btn.style.background = '';
-        }
-        if (statusEl) statusEl.innerText = 'Send complete';
-      }
+      if (!uart.pending.length) setUartStatusNote('Send complete');
       // A run refreshes the panels once per batch instead.
       if (!run.running) {
         updatePeripherals();

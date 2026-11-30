@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // Panel row filter: the 🔍 button in each panel header narrows that panel's
 // rows. Peripherals has controls rather than rows, so it has no filter.
 const fs = require('fs');
@@ -12,7 +15,7 @@ const dom = new JSDOM(html, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true;
+    window.__RVSIM_EXTERNAL_CM6 = true;
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -57,8 +60,8 @@ setTimeout(() => {
     win.innerWidth = 1400;
     win.localStorage.clear();
 
-    try { win.initPanelDock(); } catch (e) { console.log('[bootstrap] initPanelDock:', e.message); }
-    try { win.applyPanelDock(); } catch (e) { console.log('[bootstrap] applyPanelDock:', e.message); }
+    try { win.rvsimTest.initPanelDock(); } catch (e) { console.log('[bootstrap] initPanelDock:', e.message); }
+    try { win.rvsimTest.applyPanelDock(); } catch (e) { console.log('[bootstrap] applyPanelDock:', e.message); }
 
     const findBtn = (name) => {
       const el = doc.getElementById('tab-' + name);
@@ -102,12 +105,12 @@ setTimeout(() => {
 
     // --- 2. Registers ---
     console.log('\n[2] Registers filter');
-    win.setPanelVisible('registers', true);
-    win.updateRegisters();
+    win.rvsimTest.setPanelVisible('registers', true);
+    win.rvsimTest.updateRegisters();
     const regRows = () => doc.querySelectorAll('#regBody tr').length;
     check('all 32 registers render unfiltered', regRows() === 32);
 
-    win.togglePanelFind('registers');
+    win.rvsimTest.togglePanelFind('registers');
     check('🔍 reveals the bar', findBar('registers').hidden === false);
 
     type('registers', 'sp');
@@ -127,9 +130,9 @@ setTimeout(() => {
     check('count reads "0 of 32"', countText('registers') === '0 of 32');
 
     // A refresh from elsewhere (a step, an edit) must not drop the filter.
-    win.updateRegisters();
+    win.rvsimTest.updateRegisters();
     check('filter survives an unrelated updateRegisters()', regRows() === 0);
-    win.refreshPanel('registers');
+    win.rvsimTest.refreshPanel('registers');
     check('filter survives refreshPanel()', regRows() === 0);
 
     type('registers', '');
@@ -141,22 +144,22 @@ setTimeout(() => {
     console.log('\n[3] Closing the bar clears the filter');
     type('registers', 'sp');
     check('filtered again', regRows() === 1);
-    win.togglePanelFind('registers');
+    win.rvsimTest.togglePanelFind('registers');
     check('🔍 hides the bar', findBar('registers').hidden === true);
     check('closing restored all rows', regRows() === 32);
     check('the input was emptied', findInput('registers').value === '');
 
     // --- 4. Memory ---
     console.log('\n[4] Memory filter');
-    win.setPanelVisible('memory', true);
+    win.rvsimTest.setPanelVisible('memory', true);
     doc.getElementById('memAddr').value = '00000000';
     doc.getElementById('memRows').value = '16';
-    win.updateMemoryView();
+    win.rvsimTest.updateMemoryView();
     const memRows = () => doc.querySelectorAll('#memView > div').length;
     const memTotal = memRows();
     check('memory renders the requested row window', memTotal === 16);
 
-    win.togglePanelFind('memory');
+    win.rvsimTest.togglePanelFind('memory');
     type('memory', '0x00000000');
     check('filtering to one address leaves 1 row', memRows() === 1);
     check('count reflects the window, not the whole segment',
@@ -164,17 +167,17 @@ setTimeout(() => {
 
     type('memory', '');
     check('clearing restores the full window', memRows() === memTotal);
-    win.togglePanelFind('memory');
+    win.rvsimTest.togglePanelFind('memory');
 
     // --- 4b. Memory rows are findable by the names shown on them ---
     console.log('\n[4b] Memory: labels and MMIO register names are searchable');
-    win.editor.value = [
+    win.rvsimTest.editor.value = [
       '.text', 'main:', '  addi t0, x0, 1', '  jal x0, main',
       '.data', 'myvar:', '  .word 0xdeadbeef'
     ].join('\n');
-    win.assembleOnly();
-    win.memGo('data');
-    win.togglePanelFind('memory');
+    win.rvsimTest.assembleOnly();
+    win.rvsimTest.memGo('data');
+    win.rvsimTest.togglePanelFind('memory');
     const dataTotal = memRows();
     type('memory', 'myvar');
     check('a data label finds its row (was invisible to the filter before)',
@@ -182,12 +185,12 @@ setTimeout(() => {
     type('memory', 'deadbeef');
     check('the hex run is still findable', memRows() === 1);
     type('memory', '');
-    win.togglePanelFind('memory');
+    win.rvsimTest.togglePanelFind('memory');
 
     // --- 5. Disassembly ---
     console.log('\n[5] Disassembly filter');
-    win.setPanelVisible('disassembly', true);
-    win.editor.value = [
+    win.rvsimTest.setPanelVisible('disassembly', true);
+    win.rvsimTest.editor.value = [
       '.text',
       'main:',
       '  addi t0, x0, 5',
@@ -199,8 +202,8 @@ setTimeout(() => {
       'helper:',
       '  jalr x0, 0(ra)'
     ].join('\n');
-    win.assembleOnly();
-    win.updateDisassembly();
+    win.rvsimTest.assembleOnly();
+    win.rvsimTest.updateDisassembly();
     // Count by the address cell so the table's own header row is excluded.
     const disasmRows = () => doc.querySelectorAll('#disassemblyDisplay tr:not(.disasm-label-row) td.addr').length;
     const labelRows = () => doc.querySelectorAll('#disassemblyDisplay tr.disasm-label-row').length;
@@ -208,7 +211,7 @@ setTimeout(() => {
     check('disassembly renders every instruction', total >= 6);
     check('label heading rows render when unfiltered', labelRows() >= 3);
 
-    win.togglePanelFind('disassembly');
+    win.rvsimTest.togglePanelFind('disassembly');
     type('disassembly', 'jal');
     const jalRows = disasmRows();
     check('filtering to "jal" keeps only jal/jalr', jalRows === 2);
@@ -250,7 +253,7 @@ setTimeout(() => {
     console.log('\n[6] Locals filter');
     // Locals is C-mode only; in ASM mode it shows a notice and no rows, and
     // the count must still be honest rather than stale.
-    win.togglePanelFind('locals');
+    win.rvsimTest.togglePanelFind('locals');
     type('locals', 'anything');
     check('locals reports "0 of 0" with no C program loaded',
       countText('locals') === '0 of 0');

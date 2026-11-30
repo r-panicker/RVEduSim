@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 /**
  * Comprehensive Test Suite for C Code Support via Godbolt Compiler Explorer in RVEduSim
  */
@@ -20,10 +23,9 @@ const dom = new JSDOM(html, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -58,12 +60,12 @@ setTimeout(async () => {
   try {
     // 1. Test Language Mode Switching
     console.log('\n[1] Testing Language Mode Switching (ASM <-> C)...');
-    if (typeof win.setLanguageMode !== 'function') {
+    if (typeof win.rvsimTest.setLanguageMode !== 'function') {
       throw new Error('setLanguageMode function is missing on window');
     }
 
-    win.setLanguageMode('c');
-    if (win.getLanguageMode() !== 'c') {
+    win.rvsimTest.setLanguageMode('c');
+    if (win.rvsimTest.getLanguageMode() !== 'c') {
       throw new Error('Expected language mode to be "c"');
     }
 
@@ -74,8 +76,8 @@ setTimeout(async () => {
     }
 
     const assembleBtn = win.document.getElementById('btnAssemble');
-    if (assembleBtn.innerHTML !== '⚙ Compile') {
-      throw new Error(`Expected assemble button to show "⚙ Compile", got "${assembleBtn.innerHTML}"`);
+    if (assembleBtn.textContent.trim() !== 'Compile') {
+      throw new Error(`Expected assemble button to read "Compile", got "${assembleBtn.textContent}"`);
     }
 
     const exampleSelect = win.document.getElementById('exampleSelect');
@@ -87,7 +89,7 @@ setTimeout(async () => {
 
     // 2. Test C Autocomplete
     console.log('\n[2] Testing C Autocomplete & Tokenizer...');
-    if (typeof win.riscvAutocomplete !== 'function') {
+    if (typeof win.rvsimTest.riscvAutocomplete !== 'function') {
       throw new Error('riscvAutocomplete is missing');
     }
 
@@ -97,7 +99,7 @@ setTimeout(async () => {
       matchBefore: regex => ({ text: 'int', from: 0, to: 3 }),
       explicit: true
     };
-    const cCompletions = win.riscvAutocomplete(mockCtx);
+    const cCompletions = win.rvsimTest.riscvAutocomplete(mockCtx);
     if (!cCompletions || !cCompletions.options || cCompletions.options.length === 0) {
       throw new Error('cAutocomplete failed to return candidate completions');
     }
@@ -119,8 +121,8 @@ setTimeout(async () => {
     ];
 
     for (const testCase of cExamplesToTest) {
-      await win.loadExample(testCase.name);
-      const mc = await win.assembleOnly();
+      await win.rvsimTest.loadExample(testCase.name);
+      const mc = await win.rvsimTest.assembleOnly();
       if (!mc || mc.length === 0) {
         throw new Error(`Failed to compile C example: ${testCase.name}`);
       }
@@ -129,7 +131,7 @@ setTimeout(async () => {
         throw new Error(`C example ${testCase.name} has machine code errors`);
       }
 
-      const pcToCMap = win.getPcToCLineMap();
+      const pcToCMap = win.rvsimTest.getPcToCLineMap();
       if (!pcToCMap || pcToCMap.size === 0) {
         throw new Error(`pcToCLineMap is empty for ${testCase.name}`);
       }
@@ -141,24 +143,24 @@ setTimeout(async () => {
     // 4. Test Algorithmic Execution of C Programs
     console.log('\n[4] Testing Algorithmic Simulation Execution of C Programs...');
     for (const testCase of cExamplesToTest) {
-      await win.loadExample(testCase.name);
-      await win.assembleOnly();
+      await win.rvsimTest.loadExample(testCase.name);
+      await win.rvsimTest.assembleOnly();
 
       let steps = 0;
       const maxSteps = testCase.isInfinite ? 200 : 1000;
-      while (steps < maxSteps && !win.run.finished && win.getPc() !== 0) {
-        win.executeOne();
+      while (steps < maxSteps && !win.rvsimTest.run.finished && win.rvsimTest.getPc() !== 0) {
+        win.rvsimTest.executeOne();
         steps++;
-        const currentInst = win.fetchInstruction(win.getPc());
+        const currentInst = win.rvsimTest.fetchInstruction(win.rvsimTest.getPc());
         if (currentInst === 0x00000073) { // ecall in _start exit
           break;
         }
       }
 
       if (testCase.isInfinite) {
-        console.log(`  - Executed ${testCase.name} (${steps} steps in infinite loop): active PC = 0x${win.getPc().toString(16)}`);
+        console.log(`  - Executed ${testCase.name} (${steps} steps in infinite loop): active PC = 0x${win.rvsimTest.getPc().toString(16)}`);
       } else {
-        const a0 = win.getRegs()[10];
+        const a0 = win.rvsimTest.getRegs()[10];
         console.log(`  - Executed ${testCase.name} (${steps} steps): a0 = ${a0} (expected ${testCase.expectedA0})`);
         if (a0 !== testCase.expectedA0) {
           throw new Error(`Expected result a0 = ${testCase.expectedA0} for ${testCase.name}, got ${a0}`);
@@ -169,24 +171,24 @@ setTimeout(async () => {
 
     // 5. Test C Source Stepping & Highlight Tracking
     console.log('\n[5] Testing Line-by-Line C Stepping & Active Line Highlight...');
-    await win.loadExample('fibonacci_c');
-    await win.assembleOnly();
+    await win.rvsimTest.loadExample('fibonacci_c');
+    await win.rvsimTest.assembleOnly();
 
-    const initialCLine = win.getCurrentExecLine();
+    const initialCLine = win.rvsimTest.getCurrentExecLine();
     console.log('Initial C line highlight in main(): Line', initialCLine);
     if (initialCLine <= 0) {
       throw new Error(`Expected positive initial C line, got ${initialCLine}`);
     }
 
-    win.stepOnce();
-    const nextCLine = win.getCurrentExecLine();
-    console.log('After 1 step: C Line =', nextCLine, 'PC =', '0x' + win.getPc().toString(16));
+    win.rvsimTest.stepOnce();
+    const nextCLine = win.rvsimTest.getCurrentExecLine();
+    console.log('After 1 step: C Line =', nextCLine, 'PC =', '0x' + win.rvsimTest.getPc().toString(16));
 
     // 6. Test Step Back in C Mode
     console.log('\n[6] Testing Step Back in C Mode...');
-    win.stepBack();
-    const restoredCLine = win.getCurrentExecLine();
-    console.log('After Step Back: C Line =', restoredCLine, 'PC =', '0x' + win.getPc().toString(16));
+    win.rvsimTest.stepBack();
+    const restoredCLine = win.rvsimTest.getCurrentExecLine();
+    console.log('After Step Back: C Line =', restoredCLine, 'PC =', '0x' + win.rvsimTest.getPc().toString(16));
     if (restoredCLine !== initialCLine) {
       throw new Error(`Expected restored C line ${initialCLine}, got ${restoredCLine}`);
     }
@@ -194,29 +196,29 @@ setTimeout(async () => {
 
     // 7. Test C Breakpoints & Snapping
     console.log('\n[7] Testing C Breakpoint Setting, Snapping & Hits...');
-    await win.loadExample('fibonacci_c');
-    await win.assembleOnly();
+    await win.rvsimTest.loadExample('fibonacci_c');
+    await win.rvsimTest.assembleOnly();
 
     // Snap test: Line 1 is comment -> snaps to line 4 (compute_fib function header) or next valid line
-    win.toggleBreakpoint(1);
-    const bps = Array.from(win.getBreakpoints());
+    win.rvsimTest.toggleBreakpoint(1);
+    const bps = Array.from(win.rvsimTest.getBreakpoints());
     console.log('Breakpoints after clicking line 1 (comment):', bps);
     if (bps.length === 0 || bps.includes(1)) {
       throw new Error('C Breakpoint snapping failed on comment line');
     }
 
-    win.toggleBreakpoint(bps[0]); // toggle off
+    win.rvsimTest.toggleBreakpoint(bps[0]); // toggle off
     // Set breakpoint on line 6: fib[0] = 0;
-    win.toggleBreakpoint(6);
-    if (!win.getBreakpoints().has(6)) {
+    win.rvsimTest.toggleBreakpoint(6);
+    if (!win.rvsimTest.getBreakpoints().has(6)) {
       throw new Error('Failed to set breakpoint on C line 6');
     }
 
     // Run until breakpoint
     let hitBp = false;
     for (let s = 0; s < 100; s++) {
-      win.stepOnce();
-      const currentCLine = win.getCurrentExecLine();
+      win.rvsimTest.stepOnce();
+      const currentCLine = win.rvsimTest.getCurrentExecLine();
       if (currentCLine === 6) {
         hitBp = true;
         console.log(`Paused on C breakpoint line 6 at step ${s + 1}!`);
@@ -228,20 +230,20 @@ setTimeout(async () => {
     }
     console.log('✅ C Breakpoint setting, snapping, and pausing verified!');
 
-    // 8. Test Nexys 4 MMIO Peripherals from C
+    // 8. Test simulator MMIO peripherals from C
     console.log('\n[8] Testing MMIO Peripheral Manipulation in C Mode...');
-    await win.loadExample('dip_led_c');
-    await win.assembleOnly();
+    await win.rvsimTest.loadExample('dip_led_c');
+    await win.rvsimTest.assembleOnly();
 
     // DIP_to_LED.c mirrors DIP (RO, 0xFFFF0064) onto LED (WO, 0xFFFF0060) in
     // an infinite loop - set a DIP value, run a few iterations, check LED.
-    win.setDipSwitches(0xbead);
-    for (let s = 0; s < 200; s++) win.executeOne();
+    win.rvsimTest.setDipSwitches(0xbead);
+    for (let s = 0; s < 200; s++) win.rvsimTest.executeOne();
 
     // LED[7:0] is the plain user-output byte; LED[15:9]/[8] are PC bits and
     // a clock signal, not just whatever was last written - so only the low
     // byte of the DIP value is expected to come back unchanged.
-    const ledMem = win.readMem(0xFFFF0060, 4);
+    const ledMem = win.rvsimTest.readMem(0xFFFF0060, 4);
     console.log('LED MMIO readback (low byte mirrors DIP = 0xbead): 0x' + (ledMem >>> 0).toString(16));
     if ((ledMem & 0xFF) !== 0xad) {
       throw new Error(`Expected LED[7:0] to mirror DIP's low byte 0xad, got 0x${(ledMem & 0xFF).toString(16)}`);
@@ -251,7 +253,7 @@ setTimeout(async () => {
 
     // 9. Test Disassembly Table with C Annotations
     console.log('\n[9] Testing Disassembly View with C Source Annotations...');
-    win.updateDisassembly();
+    win.rvsimTest.updateDisassembly();
     const disasmHtml = win.document.getElementById('disassemblyDisplay').innerHTML;
     if (!disasmHtml.includes('disasm-cline-tag') || !disasmHtml.includes('Line')) {
       throw new Error('Disassembly table is missing C source line annotation tags');
@@ -260,24 +262,24 @@ setTimeout(async () => {
 
     // 10. Switch back to Assembly Mode and verify Asm operations
     console.log('\n[10] Verifying Clean Mode Switch back to Assembly Mode...');
-    win.setLanguageMode('asm');
-    if (win.getLanguageMode() !== 'asm') {
+    win.rvsimTest.setLanguageMode('asm');
+    if (win.rvsimTest.getLanguageMode() !== 'asm') {
       throw new Error('Failed to switch back to ASM mode');
     }
-    await win.loadExample('fib');
-    const asmMc = win.assembleOnly();
+    await win.rvsimTest.loadExample('fib');
+    const asmMc = win.rvsimTest.assembleOnly();
     if (!asmMc || asmMc.length === 0) {
       throw new Error('Failed to assemble fib assembly example after mode switch');
     }
-    win.stepOnce();
-    if (win.getRegs()[1] !== 0) {
+    win.rvsimTest.stepOnce();
+    if (win.rvsimTest.getRegs()[1] !== 0) {
       throw new Error('Assembly step execution failed after switching back from C');
     }
     console.log('✅ Switch back to Assembly mode confirmed 100% operational!');
 
     // 11. Testing Unified Settings Modal & Tabs
     console.log('\n[11] Testing Unified Settings Modal & Tabs (Compiler, Linker, Simulator)...');
-    win.openSettingsModal('compiler');
+    win.rvsimTest.openSettingsModal('compiler');
     const settingsOv = win.document.getElementById('settingsOverlay');
     if (!settingsOv || !settingsOv.classList.contains('open')) {
       throw new Error('Settings modal failed to open');
@@ -288,14 +290,14 @@ setTimeout(async () => {
       throw new Error('Compiler tab not active by default');
     }
 
-    win.switchSettingsTab('linker');
+    win.rvsimTest.switchSettingsTab('linker');
     const tabBtnLinker = win.document.getElementById('settingsTabBtn-linker');
     const contentLinker = win.document.getElementById('settingsContent-linker');
     if (!tabBtnLinker.classList.contains('active') || !contentLinker.classList.contains('active')) {
       throw new Error('Linker tab switch failed');
     }
 
-    win.switchSettingsTab('simulator');
+    win.rvsimTest.switchSettingsTab('simulator');
     const tabBtnSim = win.document.getElementById('settingsTabBtn-simulator');
     const contentSim = win.document.getElementById('settingsContent-simulator');
     if (!tabBtnSim.classList.contains('active') || !contentSim.classList.contains('active')) {
@@ -305,12 +307,11 @@ setTimeout(async () => {
 
     // 12. Testing Settable Segment Sizes & Dynamic Stack Top
     console.log('\n[12] Testing Settable Segment Sizes & Dynamic CRT0 Stack Pointer...');
-    win.switchSettingsTab('linker');
-    win.document.getElementById('ms-code').value = '0x10000';
-    win.document.getElementById('ms-codesize').value = '0x400';
-    win.document.getElementById('ms-data').value = '0x20000';
-    win.document.getElementById('ms-datasize').value = '0x400';
-    win.updateLinkerStackPreview();
+    win.rvsimTest.switchSettingsTab('linker');
+    { const el = win.document.getElementById('ms-code'); el.value = '0x10000'; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); }
+    { const el = win.document.getElementById('ms-codesize'); el.value = '0x400'; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); }
+    { const el = win.document.getElementById('ms-data'); el.value = '0x20000'; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); }
+    { const el = win.document.getElementById('ms-datasize'); el.value = '0x400'; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); }
 
     const stackPreviewVal = win.document.getElementById('ms-stack').value;
     console.log('Calculated Stack Top Preview (0x20000 + 0x400):', stackPreviewVal);
@@ -318,7 +319,7 @@ setTimeout(async () => {
       throw new Error(`Expected Stack Top 0x20400, got ${stackPreviewVal}`);
     }
 
-    win.applyAndCloseSettings();
+    win.rvsimTest.applyAndCloseSettings();
     if (settingsOv.classList.contains('open')) {
       throw new Error('Settings modal did not close on apply');
     }
@@ -326,49 +327,48 @@ setTimeout(async () => {
     // The example is loaded first: selecting one sets the segment sizes from
     // its row in examples/index.txt, so a layout chosen by hand has to come
     // after, which is the order anyone would do it in anyway.
-    win.setLanguageMode('c');
-    await win.loadExample('fibonacci_c');
-    win.openSettingsModal('linker');
-    win.document.getElementById('ms-code').value = '0x10000';
-    win.document.getElementById('ms-codesize').value = '0x400';
-    win.document.getElementById('ms-data').value = '0x20000';
-    win.document.getElementById('ms-datasize').value = '0x400';
-    win.updateLinkerStackPreview();
-    win.applyAndCloseSettings();
-    await win.assembleOnly();
+    win.rvsimTest.setLanguageMode('c');
+    await win.rvsimTest.loadExample('fibonacci_c');
+    win.rvsimTest.openSettingsModal('linker');
+    { const el = win.document.getElementById('ms-code'); el.value = '0x10000'; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); }
+    { const el = win.document.getElementById('ms-codesize'); el.value = '0x400'; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); }
+    { const el = win.document.getElementById('ms-data'); el.value = '0x20000'; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); }
+    { const el = win.document.getElementById('ms-datasize'); el.value = '0x400'; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); }
+    win.rvsimTest.applyAndCloseSettings();
+    await win.rvsimTest.assembleOnly();
 
     // Step past CRT0 li sp, 0x20400 (lui + addi) -> check sp (x2)
-    win.stepOnce();
-    win.stepOnce();
-    const spVal = win.getRegs()[2];
+    win.rvsimTest.stepOnce();
+    win.rvsimTest.stepOnce();
+    const spVal = win.rvsimTest.getRegs()[2];
     console.log('Runtime Stack Pointer (sp / x2) after CRT0 init:', '0x' + (spVal >>> 0).toString(16));
     if ((spVal >>> 0) !== 0x20400) {
       throw new Error(`Expected sp to be initialized to 0x20400, got 0x${(spVal >>> 0).toString(16)}`);
     }
 
     // Also test user override of Stack Top to a custom address (e.g. 0x80000)
-    win.openSettingsModal('linker');
-    win.document.getElementById('ms-stack').value = '0x80000';
-    win.applyAndCloseSettings();
+    win.rvsimTest.openSettingsModal('linker');
+    { const el = win.document.getElementById('ms-stack'); el.value = '0x80000'; el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true })); }
+    win.rvsimTest.applyAndCloseSettings();
 
-    await win.loadExample('fibonacci_c');
-    await win.assembleOnly();
-    win.stepOnce();
-    const customSp = win.getRegs()[2];
+    await win.rvsimTest.loadExample('fibonacci_c');
+    await win.rvsimTest.assembleOnly();
+    win.rvsimTest.stepOnce();
+    const customSp = win.rvsimTest.getRegs()[2];
     console.log('Runtime Stack Pointer after custom user override (0x80000):', '0x' + (customSp >>> 0).toString(16));
     if ((customSp >>> 0) !== 0x80000) {
       throw new Error(`Expected custom sp 0x80000, got 0x${(customSp >>> 0).toString(16)}`);
     }
 
     // Restore Linker defaults
-    win.openSettingsModal('linker');
-    win.resetCurrentSettingsTab();
-    win.applyAndCloseSettings();
+    win.rvsimTest.openSettingsModal('linker');
+    win.rvsimTest.resetCurrentSettingsTab();
+    win.rvsimTest.applyAndCloseSettings();
     console.log('✅ Settable segment sizes, default computation, and user override verified!');
 
     // 13. Testing Tabbed Memory View Navigation
     console.log('\n[13] Testing Tabbed Memory View Navigation (Code, Data, Stack, MMIO)...');
-    win.memGo('data');
+    win.rvsimTest.memGo('data');
     if (!win.document.getElementById('memTabBtn-data').classList.contains('active')) {
       throw new Error('Data memory sub-tab not marked active');
     }
@@ -376,7 +376,7 @@ setTimeout(async () => {
       throw new Error('Data memory address not set to 0x10010000');
     }
 
-    win.memGo('stack');
+    win.rvsimTest.memGo('stack');
     if (!win.document.getElementById('memTabBtn-stack').classList.contains('active')) {
       throw new Error('Stack memory sub-tab not marked active');
     }
@@ -392,7 +392,7 @@ setTimeout(async () => {
     }
     console.log('✅ Stack memory addresses in decreasing order verified!');
 
-    win.memGo('mmio');
+    win.rvsimTest.memGo('mmio');
     if (!win.document.getElementById('memTabBtn-mmio').classList.contains('active')) {
       throw new Error('MMIO memory sub-tab not marked active');
     }
@@ -400,7 +400,7 @@ setTimeout(async () => {
       throw new Error('MMIO memory address not set to 0xffff0000');
     }
 
-    win.memGo('code');
+    win.rvsimTest.memGo('code');
     if (!win.document.getElementById('memTabBtn-code').classList.contains('active')) {
       throw new Error('Code memory sub-tab not marked active');
     }

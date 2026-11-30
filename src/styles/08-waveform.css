@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: Rajesh Panicker
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0 */
+
 /* ---- Waveform strip (HDL mode) ------------------------------------- */
 /* Both the strip and its grab bar are absent until the dock is opened,
    so nothing about the page changes for anyone not using it. */

@@ -4,19 +4,19 @@
 
 | File | What it is |
 |---|---|
-| [`src/`](src/) | The simulator's source: `index.html` (the markup), `styles/*.css` (in the order of `styles/order.json`) and `ts/` (ES modules, entered at `ts/main.ts`). Assembling, simulating and the HDL engine run in the browser. The **DIP to LED** example (assembly and C) is built in; every other example, and C compilation, need the page served over `http://`. |
-| [`tools/page.js`](tools/page.js), [`tools/build.js`](tools/build.js) | The build: `npm run build` writes `dist/` (`index.html`, a minified `app.js` and `app.css`). `dist/` is not committed; the Pages workflow and the desktop app build it. |
+| [`src/`](src/) | The simulator's source: `index.html` (the HTML shell), `styles/*.css` (in the order of `styles/order.json`) and `ts/` (ES modules and Svelte components, entered at `ts/main.ts`). Assembling, simulating and the HDL engine run in the browser. The **DIP to LED** example (assembly and C) is built in; every other example, and C compilation, need the page served over `http://`. |
+| [`tools/page.js`](tools/page.js), [`tools/bundle.js`](tools/bundle.js), [`tools/build.js`](tools/build.js) | The build: `npm run build` writes `dist/` (`index.html`, a minified `app.js` and `app.css`). `dist/` is not committed; the Pages workflow and the desktop app build it. |
 | [`examples/`](examples/) | All other examples: `asm/*.asm`, `c/*.c`, fetched when selected. `examples/hdl/` holds `Wrapper.v` and `RV_reference.v`, a prebuilt gate-level netlist of a reference core. |
 | [`examples/index.txt`](examples/index.txt) | The Example menu: one markdown-style table row per example, giving its key, language, label, file, the `IROM`/`DMEM` depth bits it needs, and a description. Adding a row and a file adds an example; the HTML is not edited. The file is `.txt` so static site generators serve it verbatim rather than render it. |
 | [`vendor/`](vendor/README.md) | Local copies of the external engines: the CodeMirror 6 bundle, Icarus Verilog compiled to WebAssembly, and Yosys (`@yowasp/yosys`). |
-| [`electron/`](electron/README.md) | The desktop app: this page in an Electron window, with Icarus Verilog and Verilator built natively for each platform. See [§5.18](#518-the-desktop-app). |
+| [`desktop/`](desktop/README.md) | The desktop app: this page in a Tauri window, with Icarus Verilog and Verilator built natively for each platform. `native/` is the Rust engine behind `window.rvNative`, also reachable as `rvnative-bridge` (JSON lines), which the HDL suites drive; `app/` is the Tauri shell. See [§5.18](#518-the-desktop-app). |
 
 **Live:** <https://r-panicker.github.io/RVEduSim/>. Desktop installers: <https://github.com/r-panicker/RVEduSim/releases>. Vibe coded by Rajesh Panicker.
 
 The page is a RISC-V assembler, C compiler front-end, emulator and visual debugger, with an
 optional second engine that simulates a Verilog processor. Example programs other than DIP
 to LED are plain files in `examples/`, loaded with `fetch()`, which browsers block over
-`file://`. C compilation uses the Compiler Explorer (Godbolt) REST API and needs the network
+`file://`. C compilation uses the Godbolt Compiler Explorer REST API and needs the network
 however the page is served.
 
 ### Source and build
@@ -26,17 +26,30 @@ The scripts in `src/ts/` are ES modules in folders by layer:
 - `isa/`, `asm/`: the instruction set, operand parsing and the assembler.
 - `machine/`: the functional model (state, memory and MMIO, execution, the peripherals, the
   control unit and the pipeline), with no page around it.
-- `c/`: compiling C through Compiler Explorer, and how its lines and variables map to the program.
+- `c/`: compiler configuration, C program state and source/local-variable analysis.
+- `examples/`: built-in programs and shared memory-depth defaults.
+- `app/`: startup and wiring between controllers and view refresh callbacks.
+- `testing/`: the explicit inspection API, included only in test builds.
 - `hdl/`: HDL mode (state, sources, testbench, engine, runs, recordings, checkpoints, synthesis,
   the cross-check).
 - `ui/`: the editor, panels, peripherals, waveform, datapath drawing and the rest of the page.
 
-`main.ts` is the entry point. esbuild bundles from it into one script; main.ts puts every
-module's exports on `window` as getters (so a variable reads its current value), for the
-markup's inline handlers (`onclick="runProgram()"`) and the tests, and then runs the load-time
-work of the modules that have any (`on…Load()`) in page order, ending with the boot
-(`ui/datapath.ts`). A module does nothing but declare at load: event listeners, `window` aliases
-and the boot are in its `on…Load()`.
+`main.ts` starts the application through `app/bootstrap.ts`. Startup installs the machine
+and HDL hosts and cross-view callbacks, mounts Svelte, registers browser listeners, and
+initializes the editor and simulator when CodeMirror is ready. `ui/editor-controller.ts`
+creates the editor; `ui/settings.ts` owns settings actions and `ui/settings-state.ts` owns
+its display state and linker drafts. Execution metrics, file downloads, source loading,
+editor document operations and editor layout each have dedicated modules.
+
+`tools/bundle-options.js` defines the esbuild/Svelte configuration used by the build and
+architecture checks. `tools/bundle.js` runs in a child process because the Svelte plugin
+requires an asynchronous API and `tools/page.js` provides synchronous page building.
+Production startup exports no simulator functions or state on `window`. Tests explicitly
+request `testApi: true` from the page builder, which selects `testing/main.ts` and exposes
+only the named inspection API at `window.rvsimTest`. Components import handlers directly.
+`npm run check:architecture` checks the production bundle graph: UI/application modules
+have no dependency cycles, domain modules do not import UI/application code, and test
+inspection modules are absent from the production build.
 
 The simulator's state is in `machine/state.ts`, one object per part: `cpu` (registers, PC,
 counters), `memory`, `layout` (segment bases and sizes), `program` (machine code, labels,
@@ -49,24 +62,87 @@ addresses and `machine/mmio.ts` the table of what each register does. HDL mode's
 `hdlActivity`), the editor's in `ui/editor-state.ts` (`editorState`) and the compiled C program's
 in `c/state.ts` (`cProgram`).
 
-The machine tells the page what it needs through `machine/host.ts`, one interface (log a line,
-the peripherals or OLED changed, UART output, a register was touched, read a syscall's input,
-the source line of an address) that `ui/machine-host.ts` connects to the console and panels;
-with no host installed it runs silently. Where HDL mode or the datapath drawing take part in a
-shared action (Step, Reset, refreshing the registers or the toolbar), the shared function calls
-them by name.
+`machine/host.ts` describes the machine's logging, peripheral updates, source-line lookup
+and syscall input callbacks. `ui/machine-host.ts` supplies the browser implementation;
+without it the machine runs silently and input is treated as cancelled. Input syscalls
+use the host even when no browser globals exist. HDL services use `hdl/host.ts`, wired by
+`ui/hdl-host.ts`, for display updates and functional cross-check execution. Cross-view
+refreshes use the typed port in `ui/view-effects.ts`, installed by `app/view-effects.ts`,
+so view modules can request related refreshes without importing sibling controllers.
 
-`npm run typecheck` runs `tsc` over all of `src/ts` under `strict`. `src/ts/globals.d.ts`
-declares what is on `window` besides the modules' exports: the desktop app's bridge
-(`RvNative`, mirroring `electron/preload.js`), the folder handle of the File System Access API
-(`DirHandle`), Compiler Explorer's response (`GodboltResponse`) and the test hooks. `CM6`, the
-CodeMirror bundle, is typed from the `@codemirror/*` and `@lezer/highlight` packages that
-`package.json` pins, the same ones `npm run build:cm6` builds the bundle from
-(`vendor/codemirror/`), and the editor code imports their types with `import type`, which the
-build drops. Nothing in the page is `any`.
-`ui/dom.ts` has `byId<T>()`, an element lookup typed by what the id names in `index.html`, and
-`targetEl()`, the element an event happened on; `errors.ts` has `errorMessage()` for whatever a
-`catch` receives. The styles are joined in the order of
+The page is one Svelte 5 component, `ui/App.svelte`, made of the others in `ui/*.svelte`;
+`index.html` holds the HTML shell and script reference. `ui/mount.ts` mounts the application on
+`<body>` before startup hooks query its controls. Conditional panels mount and unmount as
+their state changes; code querying them must account for their lifecycle. The diagrams in
+`src/figures` are included as markup at build time (`tools/bundle.js` loads `.svg` as text):
+the single-cycle and pipelined datapaths and the branch predictor.
+CodeMirror is created in `#cmEditorContainer` at boot. The built-in programs are the
+public files `examples/asm/DIP_to_LED.asm` and `examples/c/DIP_to_LED.c`, imported as text
+by `examples/builtins.ts` and embedded by esbuild; no source fetch is needed for them.
+
+The state the components show stays plain objects, not `$state`: the simulator reads and
+writes it on every instruction, and a reactive proxy there would cost every instruction.
+Instead each view has a revision counter in `ui/views.svelte.ts` (`viewRev`), and
+`redraw(view)` raises it. `batchViews()` groups updates so the outermost action flushes
+Svelte once before returning; outside a batch, redraw flushes immediately. Console output
+uses `redrawDeferred()` to render on the next animation frame. `flushViews()` explicitly
+drains pending updates, including post-render layout reads followed by writes. A view's
+model is built in its `.ts` module, where `tsc` checks it (`disasmModel`,
+`memModel`, `regModel`, `localsModel`, `periphDisplay()`, `toolbar`, `dpHeader`, `dpPanel`,
+`waveView`, `settingsModel`, `immPopoverView`, `findView`, `floatView`, `dockView`, `consoleLines`,
+and the dragged sizes and the page's modes in `ui/page-layout.ts`). Controllers replace
+snapshots or update shared models such as `toolbar`; components re-read them when their
+revision changes. The modes (`pageMode`: HDL mode, each
+strip open, in its panel tab, maximised, pipelined or showing the timeline) are classes on
+`<body>` for the stylesheet, which `App.svelte` sets from the model; code asks the model, not the
+classes. During a Svelte effect, redraw leaves rendering to Svelte; an explicit
+`flushViews()` request is deferred to a microtask to avoid a nested render.
+The toolbar's model (`ui/toolbar-state.ts`) has several
+owners: `run-control.ts` sets execution controls, `hdl-toolbar.ts` applies HDL overrides,
+`datapath.ts` sets the visualization button, `hdl-source-controller.ts` sets source
+readiness, `console.ts` sets status messages and `stats.ts` builds execution metrics.
+
+A control's state comes from the model (the Send button's label from `uart.pending`, a slider
+from `accel`, a button's `disabled` and `title` from the toolbar's), so code that changes the
+state does not also write to the control. Settings is the same: every control shows the state
+object that holds its setting (`compilerConfig` in `c/state.ts`, `pipeline`, `run`, `clock`,
+`hdlConfig`, `hdlSources`) and sets it through that setting's function, which redraws Settings;
+only the Linker fields are a draft, `settingsModel.linker`, applied by Apply & Close. A setter
+that refuses or clamps a value has the control show the setting again, since Svelte rewrites a
+value only when it changed. Other text boxes the user types into (an address, a filter, the
+UART input) are left uncontrolled and read by id. A cell edited in place
+(`contenteditable`: a register value, a memory byte) holds what was typed rather than the text
+the view drew, so ending an edit redraws it afresh: the Registers body and a Memory row are
+keyed on an edit counter. The register and memory-word popup is one component,
+`EditPopup.svelte`, mounted on `<body>` by `edit-popup.ts` while open. Canvas drawing (the
+OLED, the waveform) and the datapath's animation of its diagrams stay imperative, as do
+CodeMirror's tooltips and gutter, which CodeMirror builds as DOM nodes it owns. The datapath's
+captions are authored as markup in `datapath.ts` and drawn with `{@html}`.
+
+The waveform and datapath strips are at the bottom of the page on desktop and in their panel
+tabs on a phone, and a component is not moved between parents: crossing the breakpoint mounts
+the strip afresh in its other place. So a strip keeps its state in its model and its listeners
+in its component, and on mounting puts back what it was showing (`dpDockMounted()`, and the
+waveform's own effect).
+
+Svelte delegates `click`, `input`, `change` and `keydown` handlers to the root they are mounted
+in, so an event a test dispatches has to bubble, as a browser's does. Svelte also collapses
+whitespace in markup; text whose spaces matter (the datapath header's) is written as an
+expression.
+
+`npm run typecheck` runs both strict TypeScript checking and `svelte-check`, including
+component scripts, props, event handlers and templates. TypeScript and the component
+checker use compatible pinned versions. CI runs typecheck, architecture checks, build
+and the default tests on pull requests and application branch pushes.
+`src/ts/globals.d.ts` describes external browser integrations: the desktop bridge,
+CodeMirror, the folder API and compiler-response fixtures. The test inspection API has
+its own declaration in `testing/globals.d.ts`. CodeMirror types come from the pinned
+`@codemirror/*` and `@lezer/highlight` packages, the same ones used by `npm run build:cm6`.
+
+`ui/dom.ts` provides `byId<T>()`, which returns null for an absent element, and
+`requiredById<T>()`, which throws a descriptive error if a required mounted control is
+missing. Both retain the caller's expected element type. `targetEl()` safely identifies an
+event target element; `errors.ts` provides `errorMessage()` for caught values. The styles are joined in the order of
 `src/styles/order.json`. `dist/index.html` names `app.js` and `app.css` with a hash of their
 content (`app.js?v=…`), so a browser never runs a cached copy of an older build.
 
@@ -111,7 +187,11 @@ DIP to LED.
 All values are set in Settings → Linker. Selecting an example sets the segment sizes from its
 `IROM`/`DMEM` depth bits in `examples/index.txt`.
 
-### MMIO map (Nexys 4 board peripherals)
+### MMIO map (simulator and reference RTL)
+
+These register addresses are defined by the simulator and reference processor/peripheral
+RTL. The peripheral models match those on Nexys 4 / Nexys A7 boards, with an additional
+Pmod OLED display.
 
 | Address | Access | Symbol | Purpose |
 |---------|--------|--------|---------|
@@ -147,7 +227,7 @@ Components:
 - Step-by-step debugger with step back and statement stepping.
 - Memory explorer with configurable segment bases and sizes and a read-only text segment.
 - Single-cycle, multi-cycle and pipelined timing models, with configurable per-category cycle counts.
-- Simulated Digilent Nexys 4 board peripherals: LEDs, DIP switches, push buttons, 7-segment display, UART console, 96×64 Pmod OLED, 3-axis accelerometer and temperature sensor, and a cycle counter.
+- Simulated peripherals matching Digilent Nexys 4 / Nexys A7 boards: LEDs, DIP switches, push buttons, 7-segment display, UART console, and accelerometer with temperature readings; plus a 96×64 Pmod OLED and a cycle counter defined by the reference RTL.
 - RARS-compatible `ecall` syscalls.
 - 13 example programs (7 assembly, 6 C), listed in `examples/index.txt`.
 
@@ -157,7 +237,7 @@ Components:
 
 ### 2.1 Technology stack
 
-- **Runtime**: HTML5, CSS3 and plain JavaScript (ES6+). No build step.
+- **Runtime**: HTML5, CSS3, TypeScript and Svelte 5 components, bundled into one script (see Source and build).
 - **Editor engine**: a single CodeMirror 6 bundle, `cm6_bundle.min.js`, assembled into `window.CM6` (see §2.2).
 - **Theme**: Catppuccin Mocha palette:
 
@@ -175,10 +255,11 @@ Components:
   | Comments (Gray) | `#6c7086` |
   | Errors / breakpoints (Red) | `#f38ba8` |
 
-- **Layout**: editor and panel column separated by a draggable `.splitter`. The editor side keeps at least 360 px (`LEFT_MIN`), re-clamped on window resize. Below 800 px wide the page switches to a mobile layout.
+- **Layout**: editor and panel column separated by a draggable `.splitter`. The editor side keeps at least 360 px (`LEFT_MIN`): the panel column is 640 px or the window less 366 px, whichever is narrower, until the splitter is dragged, and a dragged width is re-clamped on window resize. Below 800 px wide the page switches to a mobile layout.
 - **Typography**: system UI font stack (`-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`).
 - **Icon**: an inline SVG chip icon with an `RV` label, used in the header and as the favicon.
-- **Toolbar controls**: 28 px high on desktop, 30 px on mobile.
+- **Toolbar controls**: 30 px high, 34 px where the editor's column is phone-narrow.
+- **Dropdowns**: every `<select>` draws its own closed box (`appearance: none`, a chevron as a background image, `src/styles/03-controls.css`), so it looks and aligns the same in Chrome, Safari and WebKitGTK. Its height is `--sel-h`, and its line height equals that height, since engines centre the text differently otherwise. The list a dropdown opens stays native.
 
 ### 2.2 Editor and language modes
 
@@ -233,13 +314,14 @@ The namespace exposes:
 - Clicking the breakpoint gutter (`.cm-breakpoint-gutter`) or the line numbers, or pressing `F9` on the cursor line, toggles a breakpoint. The gutter is kept in sync with the simulator's `run.breakpoints` Set.
 - A breakpoint shows a red `●` (`#f38ba8`) and highlights its line number (`cm-breakpoint-line-number`). The code line itself is not tinted; full-line highlighting is reserved for the execution line.
 - A breakpoint set on a line with no executable code (comment, directive, blank line, `}`, bare function signature) moves to the next executable line, and the console logs `Breakpoint set at line X (moved from line Y to next valid instruction).`
-- The line about to execute (after a step, a back step, or a stop) gets `cm-execLine`: background `rgba(137, 180, 250, 0.18)` and a 3 px `#89b4fa` left border. It is centred in view with `CM6.EditorView.scrollIntoView`.
+- While paused, the line about to execute gets `cm-execLine`: background `rgba(137, 180, 250, 0.18)` and a 3 px `#89b4fa` left border. Step, Back and stopping centre it within the editor. Run hides the execution marker and pipeline stage labels; intermediate snapshots do not dispatch editor decorations or recenter the source. The marker returns at the paused PC.
 
 ### 2.4 Editing aids
 
 - **Autocomplete** (`riscvAutocomplete`): at the start of a statement, instructions (RV32I/M/A/F/D), pseudo-instructions and directives with their syntax and descriptions; after a mnemonic, registers (`x0`–`x31`), labels and equates, with the current operand named (`PARAM 1: rd`, `PARAM 2: rs1`, `PARAM 3: imm`). In C mode: types (`int`, `uint32_t`, `size_t`, `void`), keywords (`return`, `if`, `while`, `for`, `struct`, `volatile`), preprocessor directives (`#include`, `#define`) and the MMIO macros.
 - **Signature help** (`signatureHelpField`): in an instruction's operands (e.g. `addi |`, `sw x1, 4(|)`), a tooltip above the cursor shows the signature with the active operand highlighted.
 - **Hover** (`riscvHoverTooltip`): hovering a mnemonic, register, directive or declared label shows its syntax, description and encoding or line information.
+- Signature help and hover are one setting (`editorState.hints`, saved as `editor.hints`), switched by the toolbar's speech-bubble button beside Find (`#btnHints`, `setEditorHints()` in `ui/find-replace.ts`), which reconfigures their CodeMirror compartment (`hintsCompartment`). On by default. The button is hidden where nothing can hover (`@media (hover: none)`).
 - **Tab**: with no selection, `Tab` inserts a literal `\t`. With a selection, `Tab` indents it (`indentMore`) and `Shift+Tab` unindents it (`indentLess`).
 - **Find and replace** (`Ctrl+F` / `Ctrl+H`, `#findReplacePanel`): match counter (`#findCount`), next/previous (`Enter` / `Shift+Enter`), match case (`Alt+C`), replace and replace all, both undoable. `Esc` closes it.
 - **Editor facade**: `window.editor` exposes `.value`, `.selectionStart`, `.selectionEnd`, `.scrollTop`, `.scrollLeft`, `.focus()`, `.setSelectionRange()`, `.addEventListener()` and `.removeEventListener()` over the CodeMirror view; `window.editorHistory` provides `undo()` and `redo()`.
@@ -279,6 +361,7 @@ the datapath or waveform view: as a dock on desktop, as its panel on mobile.
 ```
 
 - **Chips** (`#panelChip-<name>`): show or hide a panel. A filled mauve dot marks a visible panel; a blue haloed dot marks a floating one.
+- **Layout** (`dockView`, `applyPanelDock()`): every panel and splitter is a direct child of `#panelStack`, in dock order, so no relayout moves a panel's contents. In the 2×2 grid the stack wraps: a docked panel carries its row (`data-row`) and height inline, and the full-width row splitter breaks the line.
 - **Docked stack** (`.panel-stack`): with up to two docked panels they stack vertically. Each has a header (`.panel-hdr`) with its title, a ⧉ float / ▣ dock toggle and a ✕ hide button. A `.panel-vsplitter` between panels redistributes height; double-click evens it out.
 - **2×2 grid** (`dockUsesTwoColumns()`): with more than two docked panels, row 1 holds the first ⌈n/2⌉ panels and row 2 the rest. The dock widens to 50% of the window (`DOCK_TWO_COL_WIDTH_PCT`) and returns to its previous width when two or fewer panels are docked. `.panel-hsplitter` resizes the columns (minimum `MIN_COL_W = 90` px) and `.panel-vsplitter` the rows; double-click either to even them out.
 - **Floating panels** (`.tab-content.panel-floating`): `position: fixed`, dragged by the header, resized from any edge (`resize: both`). They sit above the editor and below the Settings modal, and are clamped into the viewport on window resize.
@@ -312,27 +395,35 @@ Peripherals panel does not use this layout.
 the grid, the splitters and the ⧉/✕ header controls are disabled. The selected tab
 (`mobileTab`) is not persisted and does not change the desktop layout. If every panel is
 hidden in the saved desktop layout, the tab view still shows one panel (Registers by default).
+The open panel's body scrolls in place: at least 278 px tall, and as tall as the window leaves
+room for below the editor, so a tall screen has no empty space under it.
 
 ### 2.6 Toolbar and button states
 
 ```
-+--------------------------------------------------------------------------------------------+
-| Row 1: [ ASM | C ] [ JS | HDL ]  Example: [ … ▼ ]  📂 Open  💾 Save  |  ↶ Undo  ↷ Redo  🔍 Find |
-| Row 2: ⚙ Assemble  ▶ Run  ⏭ Step  ⏮ Back  ⟲ Reset  |  ⧉ Datapath  ⭳ Download ▼  ⚙ Settings… |
-| Row 3: <status message>                    <time> | Cycles: N single | Instr: N | PC: 0x… |
-+--------------------------------------------------------------------------------------------+
++------------------------------------------------------------------------------------------+
+| RVEduSim  RISC-V Functional and HDL Simulator                                 ⓘ Credits |
+| [ ASM | C ] [ JS | HDL ]  Example [ … ▼ ]  [Open] [Save]  [↶] [↷] [Find]      [Settings] |
+| [Assemble] [ ▶ Run | Step | Back | Reset ]  [Datapath] [Download ▼]   <status>  <metrics> |
++------------------------------------------------------------------------------------------+
 ```
 
-- **Row 1, source and editing**: language toggle, engine toggle, the HDL source chip (`#hdlFilesChip`, HDL mode only), Example selector, Open (`.asm .s .c .h .txt .v .sv .vh .svh`), Save, Undo, Redo, Find.
-- **Row 2, simulation**: Assemble (`Ctrl+Enter`), Run / Pause / Resume (`F5`), Step (`F8`), Back (`Shift+F8`), Reset; the Datapath / Waveform toggle; the Download menu (`AA_IROM.mem`, `AA_DMEM.mem`, testbench `.v`, waveform `.vcd`); Settings.
-- **Row 3, status**: the status message (`#statusBar`, levels `info`, `success`, `warn`, `error`) and the metrics (`#statsBar`): simulated time, `Cycles: N <tag>`, `Instr: N`, `CPI` (multi-cycle and pipelined models), `Mispredicts` (pipelined with branch prediction), and `PC`. The tag names where the cycle count comes from: `single`, `multi` or `pipe` for the functional model, `hw` for clock edges in HDL mode. The PC is the address of the instruction about to execute.
-- **Mobile**: the toolbar becomes a grid. Row 1 holds the file and mode group; row 2 holds the editor group and the Datapath/Download/Settings group side by side, with Undo, Redo, Find and Settings as icons; row 3 holds the simulation controls; the status row follows.
+`ui/Toolbar.svelte`, with its own scoped styles and icons (`ui/Icon.svelte`: 16 px strokes in
+the text colour). Two rows, laid out by the width of the editor's column (a container query),
+not the window's, so the main splitter reflows it too. A group never splits across lines, and
+the program row never wraps: the Example menu gives up width (240 px down to 120 px) first.
+
+- **Row 1, the program**: language toggle, engine toggle, the HDL source chip (`#hdlFilesChip`, HDL mode only), Example selector, Open (`.asm .s .c .h .txt .v .sv .vh .svh`), Save, Undo, Redo, Find, editor help, and Settings at the end. The Example selector shows the program loaded: a choice shows once its file has been read, and not if it could not be.
+- **Row 2, running it**: Assemble (`Ctrl+Enter`); Run / Pause / Resume (`F5`), Step (`F8`), Back (`Shift+F8`) and Reset as one joined control; the Datapath / Waveform toggle; the Download menu (`AA_IROM.mem`, `AA_DMEM.mem`, testbench `.v`, waveform `.vcd`); then the status message (`#statusBar`, levels `info`, `success`, `warn`, `error`, cut short with the whole text in its tooltip) and the metrics (`#statsBar`): simulated time, `Cycles: N <tag>`, `Instr: N`, `CPI` (multi-cycle and pipelined models), `Mispredicts` (pipelined with branch prediction), `PC`.
+- **The next action** is filled in the accent colour: Assemble while the source has not been assembled as it stands, Run once it has; Pause is filled peach while a run goes.
+- **Narrower** (column ≤ 1040 px): the status takes a line of its own. ≤ 820 px: Open, Save, Settings, Datapath and Download keep only their icons and tooltips. ≤ 640 px: the subtitle goes.
+- **Phone width** (≤ 560 px): four lines, the mode toggles and Example; every tool as an icon; Assemble and the run controls at full width; the status, with the metrics stacked at its right. ≤ 380 px the run controls keep only their icons; ≤ 300 px (a squeezed desktop split) a group wraps within itself rather than run off the edge.
 
 **Button states:**
 
 - **Assemble** (`#btnAssemble`): enabled when the source is new or modified; disabled with the tooltip "Program is already assembled and up to date" once assembled.
 - **Undo / Redo** (`#btnUndo`, `#btnRedo`): follow `CM6.undoDepth` and `CM6.redoDepth`.
-- **Run** (`#runPauseBtn`): disabled until assembled; `▶ Run` when ready, `⏸ Pause` while running, `▶ Resume` when paused.
+- **Run** (`#runPauseBtn`): disabled until assembled; Run when ready, Pause while running, Resume when paused (Run HDL in HDL mode).
 - **Step / Back** (`#btnStep`, `#btnBack`): Step is enabled when assembled and paused; Back when there is history (`stepHistory.entries.length > 0`).
 - **Reset** (`#btnReset`): resets registers and peripherals and keeps the program assembled, so it can be stepped or run without re-assembling.
 
@@ -350,7 +441,7 @@ progress (prefixed `HDL`).
 
 ## 3. C language support
 
-### 3.1 Compilation through Compiler Explorer
+### 3.1 Compilation through Godbolt Compiler Explorer
 - C source is compiled remotely with `POST https://godbolt.org/api/compiler/<id>/compile` (12 s timeout). Assembly mode needs no network; C mode reports an error when the API cannot be reached.
 - Compilers (**⚙ Settings → Compiler**): `rv32-cclang2010` (Clang 20.1.0, default), `rv32-cclang` (Clang trunk), `rv32-cgcc1420` (GCC 14.2.0), `rv32-cgcctrunk` (GCC trunk).
 - Optimization levels: `-O0` (default; one-to-one C line mapping), `-O1`, `-O2`, `-Os`, `-O3`.
@@ -377,7 +468,7 @@ __halt:
 - `main()` is entered with `j main` and is expected not to return. `ra` holds `__halt`, so a `ret` from `main` lands on the trap. The trap follows all compiled code, so a PC that runs off the end of the program also stops there.
 
 ### 3.3 Source-to-assembly line mapping
-Each instruction is mapped to the C line given in Compiler Explorer's `asm[i].source.line`:
+Each instruction is mapped to the C line given in Godbolt Compiler Explorer's `asm[i].source.line`:
 
 | Map | Contents |
 |---|---|
@@ -395,7 +486,7 @@ Shim instructions carry no source line.
 
 ## 4. Execution engines
 
-The toolbar's `JS | HDL` pill chooses which engine Run, Step, Back and Reset drive. The editor, breakpoints, the registers, memory and disassembly panels and the peripheral board are shared by both engines.
+The toolbar's `JS | HDL` pill chooses which engine Run, Step, Back and Reset drive. The editor, breakpoints, the registers, memory and disassembly panels and the simulated peripherals are shared by both engines.
 
 | | Functional (JS) | Hardware (HDL) |
 |---|---|---|
@@ -410,9 +501,10 @@ The toolbar's `JS | HDL` pill chooses which engine Run, Step, Back and Reset dri
 | Speed | Millions of instructions/s | About 40k–200k cycles/s |
 
 Only one engine executes at a time (`setSimEngineMode()`):
-- Switching away from a running functional simulation stops it. Its state is kept, so switching back and pressing Resume continues.
+- Switching away from a running functional simulation stops it.
+- Switching to JS resets the functional model to the start of the program (`resetAll()`): the state the recording reached is the hardware's, not the model's to carry on from.
 - The toggle is disabled while an HDL run is in progress, because an HDL run cannot be paused.
-- A switch does not discard the HDL recording. Each switch lands on the instruction the other engine had reached.
+- A switch does not discard the HDL recording. Switching to HDL lands on the instruction the functional model had reached.
 
 ### 4.1 Functional engine: run loop and timing model
 - **Run loop.** Execution proceeds in batches of `BATCH_SIZE = min(10000, run limit)` instructions per event-loop tick, so the UI stays responsive during long runs.
@@ -477,7 +569,7 @@ Operand counts come from `allowedArity()`, which derives them from the instructi
 The following are accepted: mnemonics in any case; writes to `x0` (`addi x0, x0, 5`); a `.eqv` used before its definition (the assembler is two-pass); `lui` with a negative immediate within the signed 20-bit range; and the register writes that `call` (`ra`), `tail` (`t1`) and `li`/`la` (`rd`) make by definition.
 
 #### `ecall`
-`ecall` invokes the simulator's implementation of the RARS syscall services. The Wrapper and a processor without trap support provide no equivalent, so programs meant for the board should use the MMIO peripherals. In assembly mode, each assemble logs one notice giving the number of `ecall` sites; no notice is shown in C mode. Built-in examples that use `ecall` say so in a header comment.
+`ecall` invokes the simulator's implementation of the RARS syscall services. The reference RTL does not implement those services; a hardware processor needs trap support and runtime software to service the trap. Programs for the reference RTL use the MMIO peripherals instead. In assembly mode, each assemble logs one notice giving the number of `ecall` sites; no notice is shown in C mode. Built-in examples that use `ecall` say so in a header comment.
 
 ---
 
@@ -504,7 +596,7 @@ With the toolbar's `JS | HDL` pill set to **HDL**, Run, Step and Back execute yo
 3. Assemble a program.
 4. **Run**, then **Step** and **Back** through what the hardware did. With a recording in hand, Run is labelled **Resume**; **Reset** (⟲) discards the recording.
 
-Switching between JS and HDL keeps the recording, and each switch lands on the instruction the other engine had reached. Only one engine executes at a time: switching away from a running functional simulation pauses it, and the engine toggle is locked while an HDL run is in progress.
+Switching between JS and HDL resets execution and discards the recording, waveform, pending input replays and checkpoints. Changing HDL execution settings or the clock also starts a fresh session. User preferences and layout are retained; execution state is not restored on reopening the page or app. Only one engine executes at a time.
 
 ### 5.2 Controls
 
@@ -517,7 +609,7 @@ There is no HDL panel; the panel layout is the same as in JS mode.
 | Console (under the editor) | engine output, tagged `[HDL]` |
 | Status bar | the engine's current activity |
 
-The source chip beside the pill shows the number of loaded files (names on hover), or an amber `⚠ no Verilog` / `⚠ no Wrapper`. Clicking it opens the Simulation tab.
+The source chip beside the pill shows the number of loaded files (names on hover), or an amber `⚠ no Verilog` / `⚠ no Wrapper` / `⚠ 2 Wrappers` (short forms `⚠ no .v`, `⚠ no top`, `⚠ 2 tops`). Clicking it opens the Simulation tab, whose warning names the files that declare `module Wrapper` when there is more than one. Run is offered only with exactly one, and `hdlPrepareRun` refuses otherwise (`hdlWrappers()` in `hdl/verilog.ts`).
 
 The toolbar's **Cycles** readout is tagged `hw` in HDL mode: clock edges counted by the simulation. In JS mode it is tagged `single`, `multi` or `pipe` and comes from the per-instruction cycles table, which has no effect in HDL mode.
 
@@ -571,7 +663,7 @@ The testbench the page runs contains no assembled code, no switch settings and n
 
 `+LIVE` and `+LIVEFROM=<d>` apply only to live runs with Verilator in the desktop app.
 
-The clock period is 10 ns; `RESET` is released at 12 ns. `UART_TX_ready` is held at 1. `TRACE` levels: `0` silent, `1` peripherals only, `2` adds the architectural trace. The design's own `$display` output passes through to the console.
+The clock period is 10 ns; `RESET` is released at 12 ns. Cycles are numbered as the Wrapper's `CYCLECOUNT` counts them: `cyc` starts at −1, so cycle 0 begins at the last rising edge in reset (5 ns) and the first instruction executes in it, and cycle *c* begins at 10*c*+5 ns. A single-cycle core runs *N* instructions in *N* cycles, and the instruction of cycle *c* reads `CYCLECOUNT` = *c*; the JS model counts an instruction's cycles after executing it, so it reads the same. The waveform draws cycle *c* from that rising edge (`waveCycleT0`, read from `CLK`'s own edges), so a cycle's box holds its instruction's signals, and the cursor sits at the falling edge in it, where they have settled. `UART_TX_ready` is held at 1. `TRACE` levels: `0` silent, `1` peripherals only, `2` adds the architectural trace. The design's own `$display` output passes through to the console.
 
 The compiled binary is cached against a hash of the simulator, Verilog standard, all sources, the testbench and the checkpoint module, so a re-run, a step or an input change skips `ivlpp` and `ivl`.
 
@@ -598,7 +690,7 @@ Writes are detected by comparing the array against a shadow copy on every fallin
 
 ### 5.7 UART input
 
-The testbench models the board's single holding register. A byte arrives at its timestamp whether or not the program has read the previous one; if `UART_RX_valid` is still set and the byte is not being acknowledged that cycle, the new byte is discarded and the held one kept. `UART_RX_ack` clears `UART_RX_valid` and is reported as its own event, so the console's RX queue drains when the hardware takes a byte: `RX_VALID` falls on the instruction that reads `0xFFFF0004`, and returns when you step back over it.
+The testbench models the reference UART controller's single holding register. A byte arrives at its timestamp whether or not the program has read the previous one; if `UART_RX_valid` is still set and the byte is not being acknowledged that cycle, the new byte is discarded and the held one kept. `UART_RX_ack` clears `UART_RX_valid` and is reported as its own event, so the console's RX queue drains when the hardware takes a byte: `RX_VALID` falls on the instruction that reads `0xFFFF0004`, and returns when you step back over it.
 
 A send from the console is placed on the input timeline all at once, starting at the current cycle, with consecutive characters the *Arrival* gap apart (in cycles), and the recording is replayed (§5.11).
 
@@ -632,11 +724,11 @@ Breakpoints are source lines, found in the recording by mapping each recorded PC
 * **Resume** goes to the next breakpoint; a breakpoint already inside the recording is reached without simulating. At the end of the recording, Resume records another *Cycles per Run / Resume* cycles, continuing from the last checkpoint (§5.11) rather than from reset.
 * **Reset** (⟲) discards the recording, so the next Run starts from reset. During a run it stops the simulation.
 
-With Icarus, a Run is recorded in chunks of about 300 ms of simulation (`HDL_CHUNK_MS`), each started from the checkpoint at the end of the previous one, and the page follows each chunk as it arrives. Pause and breakpoints take effect between chunks. An input changed during the run is placed on the timeline at the cycle shown, and the recording is replayed from there before the next chunk. Without the architectural trace, the PC shown (and `LED[15:9]`) comes from `@@C <cycle> <PC>` records: one at each chunk's end, from its `@@N`, and with *Real time* at `RT_FOLLOW_HZ` or less one at every PC change (`+PCLOG`). With *Real time* and no trace, events are applied as the paced clock reaches them, and chunks are about `HDL_CHUNK_MS` of the clock. The waveform header's *Cycle* box shows the simulator's cycle; a cycle typed there goes there and is centred.
+With Icarus, a Run uses adaptive chunks targeting about 250 ms of wall-clock processing time (`HDL_CHUNK_MS`), each started from the checkpoint at the end of the previous one. The page follows each chunk as it arrives. Compilation, checkpoint loading and waveform processing can make individual chunks take longer. Pause cancels the in-flight chunk and retains the last completed state; breakpoints stop before their instruction. An input changed during the run is placed on the timeline at the cycle shown, and the recording is replayed from there before the next chunk. Without the architectural trace, the PC shown (and `LED[15:9]`) comes from `@@C <cycle> <PC>` records: one at each chunk's end, from its `@@N`, and with *Real time* at `RT_FOLLOW_HZ` or less one at every PC change (`+PCLOG`). At *Real time*, chunks are also bounded by about `HDL_CHUNK_MS` of the chosen clock, and playback remains part of the active run until it catches up. The waveform header's *Cycle* box shows the simulator's cycle; seeking by that box or a waveform click is available only while paused. The viewport and Fit action stay within the retained waveform interval. The cycle axis labels every 1, 2 or 5 times a power of ten cycles, the smallest step that leaves room for the largest number in view. On a phone the header keeps to one row by narrowing the *Cycle* box, and a note about the run wraps below it.
 
 **Statement Stepping** applies: one Step covers every machine instruction the current source line expands to (a `la` pseudo-instruction, or a C statement), and Back covers the same distance in reverse.
 
-*Cycles per Run / Resume* is the size of a fresh recording and of each Resume increment; the page never rewrites it. Its default with Icarus is 200,000 and the maximum recording is 2,000,000 cycles. Stepping past the end of the recording also extends it, growing geometrically. If the PC has stopped advancing (a halt or a self-loop), the console says so.
+*Cycles per Run / Resume* is the size of a fresh recording and of each Resume increment; the page never rewrites it. Its default with Icarus is 200,000 and the maximum recording is 2,000,000 cycles. The first Step executes an instruction; first and subsequent recordings for Step use a bounded 256-cycle lookahead (`HDL_STEP_CYCLES`). If the PC has stopped advancing (a halt or a self-loop), the console says so.
 
 ### 5.11 Changing an input while paused, and checkpoints
 
@@ -650,7 +742,7 @@ Changing a DIP switch, a button or the accelerometer, or sending UART input, whi
 
 The page keeps up to 40 checkpoints (`HDL_CK_KEEP`), 1024 cycles apart to start with (`HDL_CK_EVERY`); the spacing doubles as the recording grows. A replay starts from the latest checkpoint at least 16 cycles (`HDL_CK_VERIFY`) before the first cycle at which the input timeline changed. Extending the recording starts from the checkpoint near its end.
 
-The new run's output is joined onto the old recording at the first cycle where the input timelines differ, or at its end for an extension, so a join costs the same however long the recording is. The new VCD is joined onto the old one, shifted 10 ns per cycle. Both VCDs must hold the same signals, so a recording made with a different *Signals* setting is replayed from reset instead.
+The new run's output is joined onto the old recording at the first cycle where the input timelines differ, or at its end for an extension, so a join costs the same however long the recording is. The new VCD is joined onto the old one, shifted by 10(*k*+1) ns for a checkpoint at cycle *k* (`hdlCkShift`): the checkpoint is the state at the falling edge of cycle *k*, and the replay restores it 1 ns into its own run. Both VCDs must hold the same signals, so a recording made with a different *Signals* setting is replayed from reset instead.
 
 The saved state is found by reading the sources (regs, `integer`s, ANSI `output reg` ports, instances, through the hierarchy under the Wrapper), so a design could hold state this misses. Each replay from a checkpoint must therefore reproduce at least the 16 overlapping cycles of the old recording record for record. If it does not, the run is repeated from reset and checkpoints are turned off for those sources. A design with a `generate` loop, an array of instances, a `generate` block that declares regs or instances, or a multi-dimensional memory has no checkpoints, and the console says why. Section 15 of `test_hdl_mode.js` checks that a joined replay from a checkpoint matches the run from reset, waveform included.
 
@@ -753,7 +845,10 @@ Nothing above `hdlTool()` depends on which engine ran.
   Icarus in the desktop app is about 1.7 times faster (§5.18); the time is spent in Icarus
   itself. For millions of cycles use JS mode or Verilator (§5.19).
 - **The waveform covers about the last 50,000 cycles** of a longer run (`HDL_VCD_WINDOW`). With
-  Icarus it can hold up to 62,500, since the oldest changes are dropped in steps. A full dump of every signal
+  Icarus it can hold up to 62,500, since the oldest changes are dropped in steps. Before its
+  start the strip is shaded and says *not recorded before cycle N*, and the header notes where it
+  starts while the simulator is earlier. A dump that starts late (Verilator's `+VCDFROM`) writes
+  its starting values before its first timestamp; `parseVcd()` gives them that timestamp. A full dump of every signal
   is about 1.2 KB per cycle.
 - **The first run downloads about 2.7 MB** of WASM, which the browser then caches.
 - The page needs a context that allows cross-origin `import()`: serve it over `http://` rather
@@ -769,7 +864,8 @@ subfolders, keeping only what belongs to the design:
   loaded if it declares any module reached that way. A file that declares no module, and every
   header, is loaded too. Testbenches that instantiate the Wrapper and spare copies of a module
   are left out, and the console lists them; they would otherwise become a second top level.
-  With no Wrapper in the folder, everything is loaded and the *no Wrapper* warning shows.
+  With no Wrapper in the folder, everything is loaded and the *no Wrapper* warning shows. With
+  two, both are loaded and flagged as above; the console lists them with the other duplicates.
 - **No tool output.** Folders whose names start with `.`, `node_modules`, `xsim.dir`, and any
   ending in `.cache`, `.runs`, `.sim`, `.hw`, `.ip_user_files` or `.gen` are skipped. They hold
   Vivado's generated copies (`*_stub.v`, simulation netlists).
@@ -790,7 +886,7 @@ the loaded files are left as they were.
 
 | Where | How | Remembered | Re-read |
 |---|---|---|---|
-| Desktop app | `rvNative.pickFolder()` / `readFolder()`; the main process reads only a folder the user chose | across restarts, in the app's `settings.json` | yes |
+| Desktop app | `rvNative.pickFolder()` / `readFolder()`; the app reads only a folder the user chose | across restarts, in the app's `settings.json` | yes |
 | Chromium browsers | `showDirectoryPicker()`; the handle is kept in IndexedDB (`rvsim` / `kv` / `hdlFolder`) | across reloads; a later visit may need permission again, and the button then reads *↻ name* | yes |
 | Firefox, Safari | `<input webkitdirectory>` | no | no: the browser supplies a copy, so the folder must be picked again after editing |
 
@@ -798,36 +894,57 @@ the loaded files are left as they were.
 
 ### 5.18 The desktop app
 
-[`electron/`](electron/README.md) packages the page with Electron and a native build of
-Icarus Verilog for each platform (Linux AppImage, Windows NSIS installer, macOS dmg for Apple
-silicon; Intel Macs are not supported). The page is the build in `dist/`, served from the app's resources over an `app://`
-scheme, since a `file://` page cannot fetch its own `.wasm` or examples. It behaves as in a
-browser, with these differences:
+[`desktop/`](desktop/README.md) packages the page with Tauri, in the system's webview (WebKitGTK
+on Linux, WebView2 on Windows, WKWebView on macOS), with native builds of Icarus Verilog and
+Verilator for each platform: a `.deb` (Ubuntu 24.04 and later) and an AppImage on Linux, an NSIS
+installer on Windows, a dmg for Apple silicon (Intel Macs are not supported). The page is the
+build in `dist/`, staged by `tools/stage_desktop.js` with CodeMirror and the examples but
+without the WASM engines, and carried inside the app binary, which serves it from
+`tauri://localhost` (`http://tauri.localhost` on Windows). It behaves as in a browser, with
+these differences:
 
-- **Icarus runs natively.** `electron/hdl_native.js` writes the files a stage would have had in
-  the Emscripten file system into a temporary directory, rewrites `ivl.conf` to point at the
-  bundled `vvp.tgt` and VPI modules, runs `ivlpp`, `ivl` or `vvp` there with the same
-  arguments, and returns the output and the files the page asked to keep. Reset kills the
-  process. The native build is pinned to the same Icarus commit as the WASM engine (`c7530db`,
-  14.0-devel). `test_hdl_native.js` checks that both record the same instructions, the same
-  waveform and the same checkpoint replay. A dump is read through `hdlVcdFromBytes`, which turns
-  the CRLF line ends vvp writes on Windows into LF. It runs on an RTL core when there is one
+- **Icarus runs natively.** `desktop/native` (`icarus.rs`) writes the files a stage would have
+  had in the Emscripten file system into a temporary directory, points `ivl` at the bundled
+  `vvp.tgt` and VPI modules, runs `ivlpp`, `ivl` or `vvp` there with the same arguments, and
+  returns the output and the files the page asked to keep. Reset kills the process. The native
+  build is pinned to the same Icarus commit as the WASM engine (`c7530db`, 14.0-devel).
+  `test_hdl_native.js` checks that both record the same instructions, the same waveform and the
+  same checkpoint replay. A dump is read through `hdlVcdFromBytes`, which turns the CRLF line
+  ends vvp writes on Windows into LF. It runs on an RTL core when there is one
   (`RVSIM_CORE_DIR`, or `RV/` beside the tests), and otherwise on the prebuilt core in
   `examples/hdl/`.
 - **Speed.** 40,000 cycles of a DIP-switch-to-LED program on an RTL core, with trace, VCD and
   checkpoints on: preprocess and compile 40 ms native against 180 ms in WASM, simulation 5.2 s
   against 8.6 s; replaying an input change near the end, 0.65 s. With all three off, native
   `vvp` runs about 18,000 cycles a second: the cost is Icarus's event-driven evaluation.
-- **Offline.** Local copies of CodeMirror, Icarus and Yosys are tried before the CDN.
-- **The bridge** (`electron/preload.js`, `window.rvNative`) is the page's only access to the
-  machine: run one of the three Icarus tools in a fresh temporary directory, pick a folder, and
-  read a folder the user picked. The page has no Node access (`contextIsolation`, `sandbox`),
-  and links open in the system browser.
+- **Network.** HDL simulation, CodeMirror and the prebuilt processor need none; the example
+  programs other than DIP to LED are read from the RVEduSim site (§9). Yosys, used only by
+  post-synthesis simulation, is not carried: it is fetched from the CDN when first used, as in a
+  browser, and kept in the webview's cache. C compilation uses Godbolt Compiler Explorer, as in a browser.
+- **The bridge** (`desktop/app/src/rvnative.js`, `window.rvNative`) is set up before the page
+  loads and calls the app's commands (`desktop/app/src/main.rs`) over Tauri's IPC: run one of the
+  three Icarus tools, build and run a Verilator model, send a live run a command, pick a folder,
+  and read a folder the user picked (any other is refused). A run's result, waveforms included,
+  comes back as one binary frame: a 4-byte length, a JSON header naming the kept files and their
+  sizes, then their bytes. Build progress and live output come over channels, live output every
+  50 ms. The page has no other access to the machine, and links to the web, whether clicked,
+  opened with `window.open` or navigated to, open in the system browser.
+- **Data folder.** `settings.json` (the remembered folder) and `verilator/` (models, runtime
+  objects, Zig) are in the app's data folder, `io.github.r-panicker.rvedusim` in the platform's
+  application-data location. `RVSIM_USER_DATA` names another, which the tests use; the webview's own data (`localStorage`) then goes there too, under `webview/` (except on macOS, where the webview keeps one store per app). Paths are
+  passed to the tools without Windows' verbatim `\\?\` prefix, which make and the compiler do
+  not understand.
 - **No menu bar** on Windows and Linux. macOS keeps the standard menu, which copy and paste
   depend on.
+- **Linux.** WebKitGTK's DMA-BUF renderer is turned off (`WEBKIT_DISABLE_DMABUF_RENDERER=1`)
+  unless the variable is set, since it leaves the window blank with some graphics drivers. The
+  list a dropdown opens, and the editor's right-click menu, are GTK windows drawn by the GTK
+  theme, so `style_native_popups()` adds GTK CSS that paints them in the page's palette: the
+  dropdown's scoped to `webkitwebview window`, the menu's to `menu` and its popup window, which
+  also darkens menus in the folder dialog.
 - **Verilator** can be chosen instead of Icarus ([§5.19](#519-verilator-desktop-app)).
 
-Building, packaging and signing are described in [`electron/README.md`](electron/README.md).
+Building, packaging, signing and testing are described in [`desktop/README.md`](desktop/README.md).
 
 ### 5.19 Verilator (desktop app)
 
@@ -835,9 +952,9 @@ Building, packaging and signing are described in [`electron/README.md`](electron
 setting is shown disabled, with a tooltip saying it needs the desktop app. The choice is kept
 in `localStorage`.
 
-Verilator 5.054, built by `electron/scripts/build-verilator.sh`, translates the sources and the
+Verilator 5.054, built by `desktop/scripts/build-verilator.sh`, translates the sources and the
 same generated testbench to C++ (`--cc --exe --main --timing --trace`, `-Wno-fatal`, lint and
-style warnings off). `electron/verilator_native.js` compiles the result with `-O3` in parallel and
+style warnings off). `desktop/native` (`verilator.rs`) compiles the result with `-O3` in parallel and
 links a model, which takes the same plusargs and files as `vvp`. The trace, stepping,
 peripherals, input changes and the waveform work as with Icarus.
 
@@ -987,7 +1104,7 @@ The **Settings** button opens a modal with three tabs: Compiler, Linker and Simu
 |                     [ ] Post-synthesis functional simulation (Icarus)                      |
 |  REGISTER FILE      [ dut.RV1.RegFile1.RegBank ]  detected automatically                   |
 +--------------------------------------------------------------------------------------------+
-| [ Reset Defaults ]                                                        [ Apply & Close ] |
+| [ Reset Tab ] [ Reset All ]                                              [ Apply & Close ] |
 +--------------------------------------------------------------------------------------------+
 ```
 
@@ -1040,11 +1157,27 @@ compile again to continue.
   optimisation level, which often replaces a multiply or divide by a constant with shifts and
   adds.
 
-**Reset Defaults** resets the current tab only (`resetCurrentSettingsTab()`). On the Compiler tab it
+**Reset Tab** resets the current tab only (`resetCurrentSettingsTab()`). On the Compiler tab it
 restores Clang 20.1.0, `-O0` and RV32I, clearing the compiled program if anything changed. On the
 Linker tab it fills in the default layout, which takes effect on Apply. On the Simulation tab in
 HDL mode it restores the cycle counts, Verilog-2005, automatic register-file detection, Icarus
 and *Full*, and keeps the loaded sources; *Clear files* removes those.
+
+**Persistence.** Every setting is saved under `rvsim.settings.v1` (`ui/settings-store.ts`): the
+Compiler tab's controls, the memory layout, the microarchitecture, hazard switches, branch
+predictor, cycles table, statement stepping and batch limit, the clock divider and pacing, the
+UART send mode and gaps, the example web folders (§9), and in HDL mode the Detail options, *Cycles per Run* for each simulator,
+the Verilog standard and the register-file path. The simulator choice keeps its own key,
+`rvsim.hdlSimulator`, and the layout keys are listed in §2.5 and §2.7. A snapshot is written after
+any `change` event in the page, on Apply, Reset Tab, selecting an example (which sets the
+layout) and `pagehide`; it is read once in `bootSimulator()`, before the first assembly, and
+nothing is written before that. A saved value of the wrong type or out of range is ignored.
+The editor's language, the engine, the program and the HDL sources are not settings and are
+not saved. The desktop app keeps `localStorage` in its data folder (§5.18).
+
+**Reset All** asks for a second click (the button turns red for 4 s; `window.confirm` is not shown
+by every desktop webview), then removes every `rvsim.*` key from `localStorage` and reloads the
+page. A source folder remembered in IndexedDB, or by the desktop app, is kept.
 
 ---
 
@@ -1108,9 +1241,11 @@ A write to a read-only register, from a program or from the Memory view, has no 
 
 ## 8. Peripherals
 
-The Peripherals panel models a Nexys 4 / 4 DDR / A7 board with a Pmod OLED. Its foldable sections, top to bottom:
+The Peripherals panel provides models matching the peripherals on Nexys 4 / Nexys 4 DDR /
+Nexys A7 boards, plus a Pmod OLED display. Register addresses, LED routing and controller
+behavior follow the reference processor/peripheral RTL. Its foldable sections, top to bottom:
 
-- **LEDs and DIP switches.** `LED[15:9]` show `PC[8:2]`. `LED[8]` is the divided clock: lit after Reset, and holding its level while the clock is stopped (paused, or between steps); during a run it blinks at the clock's own rate when *Real time* pacing sets a clock of 8 Hz or less, and otherwise flickers every 125 ms. `LED[7:0]` are driven by `PERIPH_LED`. Sixteen clickable DIP switches feed `PERIPH_DIP`.
+- **LEDs and DIP switches.** `LED[15:9]` show `PC[8:2]`. `LED[8]` is lit after Reset and changes only when the executed cycle count advances. At slow *Real time* clocks it follows cycle parity; fast updates are throttled to a visible flicker. Compiling, replaying to the current point and waiting without progress leave it at its last level. `LED[7:0]` are driven by `PERIPH_LED`. Sixteen clickable DIP switches feed `PERIPH_DIP`.
 - **Push buttons** BTNL, BTNC, BTNR: click to toggle, or hold J, K or L. **7-segment display**: 8 hex digits.
 - **Cycle counter**: `CYCLECOUNT`.
 - **UART console** (§8.3), **accelerometer** (§8.2), **OLED** (§8.1).
@@ -1142,7 +1277,7 @@ Each section title shows the register addresses; status bits (`RX_VALID`, `TX_RE
   In both auto-advance modes the first data write after a mode change or a write to `OLED_COL`/`OLED_ROW` paints at the position set, and the registers are left on the last pixel drawn. A frame is redrawn by setting both to 0 and streaming it again.
 - **Column folding.** `OLED_COL` stores 7 bits. The panel does not wrap columns 96..127; it folds them onto 32..63, as the Pmod controller's addressing does. The auto-advance arithmetic uses the raw 7-bit value.
 - **Double buffering.** `OLED_CTRL` is written only when an access covers byte 0. A write with bit 3 set presents the frame and its other bits are ignored; a write with bit 3 clear sets the mode and format. Both pages start as page 0, so a program that never presents draws straight to the screen (`Single buffered · writes appear at once`). The first present splits the pages; each present swaps them and copies the shown page into the new back page, so a program only redraws the pixels that change. The panel shows `Double buffered · showing page N, drawing into page M`.
-- **Present timing.** The simulator models no scanout: a present lands at once and `OLED_STATUS` always reads 0. On the board a present waits up to one frame (15.73 ms) for the scanout boundary, then takes 12,288 clocks to copy the page back; pixels written before the boundary appear in the frame being presented, and pixels written during the copy are lost. The first pixel written after a present with no read of `OLED_STATUS` in between logs one warning per run, with both delays converted to cycles at the current clock. Edits typed into the Memory view do not trigger it.
+- **Present timing.** The simulator models no scanout: a present lands at once and `OLED_STATUS` always reads 0. In the reference OLED controller a present waits up to one frame (15.73 ms) for the scanout boundary, then takes 12,288 clocks to copy the page back; pixels written before the boundary appear in the frame being presented, and pixels written during the copy are lost. The first pixel written after a present with no read of `OLED_STATUS` in between logs one warning per run, with both delays converted to cycles at the current clock. Edits typed into the Memory view do not trigger it.
 - **Clear Display** blanks the frame buffer.
 
 ### 8.2 Accelerometer and temperature sensor (`0xFFFF0040`–`0xFFFF0044`)
@@ -1161,11 +1296,11 @@ Each section title shows the register addresses; status bits (`RX_VALID`, `TX_RE
 
 ### 8.3 UART console (`0xFFFF0000`–`0xFFFF000C`, 115200 8N1)
 
-- **Receive model.** The FPGA side has a single holding register (`uart.rxByte`/`uart.rxFull`) and no FIFO. Sent bytes wait in the PC-side buffer (`uart.pending`, shown as *RX Queue*) and are delivered one at a time. A byte that arrives while the register is still full is dropped and the held byte kept, as on the board, where this is silent; the console reports the number of bytes lost.
+- **Receive model.** The reference UART controller has a single holding register (`uart.rxByte`/`uart.rxFull` in the simulator) and no FIFO. Sent bytes wait in the PC-side buffer (`uart.pending`, shown as *RX Queue*) and are delivered one at a time. A byte that arrives while the register is still full is dropped and the held byte kept. The reference RTL raises no overrun flag; the simulator console reports the number of bytes lost.
 - **Arrival** sets the delivery pace:
   - *Paste (baud rate)*, the default: one character per 8640 clocks of the 100 MHz UART clock, converted to CPU cycles at the current clock divider (270 cycles at `CLK_DIV_BITS` 5).
   - *Typed (slow)*: the gap entered in the cycles/char box.
-  - *Forgiving (never drops)*: a byte is delivered only after the program has read the previous one. The board does not behave this way; the mode is for debugging logic rather than timing.
+  - *Forgiving (never drops)*: a byte is delivered only after the program has read the previous one. This debugging mode differs from the reference UART controller's behavior.
 - **ASCII input** accepts escapes such as `\r`, `\n`, `\t` and `\xHH`.
 - **Hex input** takes comma-separated bytes, with or without a `0x` prefix or a trailing `h` (`0x48, 0x69, 0x0D`, `48, 69, 0D`, `69h`). Tokens that are not one or two hex digits are skipped. In Hex mode the terminal shows transmitted bytes as `0xHH`; switching back to ASCII re-renders the same bytes as text.
 - While a send is in progress, **Send** becomes **Cancel** and the status shows progress (`Sending: 3/10`).
@@ -1176,15 +1311,23 @@ Each section title shows the register addresses; status bits (`RX_VALID`, `TX_RE
 
 ## 9. Example programs
 
-There are 13 examples, 7 in assembly and 6 in C. `dip_led` and `dip_led_c` are built into the page (`src/ts/ui/examples-language.ts`); the rest are fetched from `examples/asm/` or `examples/c/` when selected, which requires the page to be served over `http://`.
+There are 13 examples, 7 in assembly and 6 in C. `dip_led` and `dip_led_c` are built into the page (`BAKED_ASM_EXAMPLE`, `BAKED_C_EXAMPLE` in `src/ts/ui/examples-language.ts`); the rest are fetched from `examples/asm/` or `examples/c/` when selected, which requires the page to be served over `http://`.
 
-The **Example** menu is built at startup from `examples/index.txt` by `loadExampleIndex()`. The file is plain text so that static site generators serve it verbatim. Its table has one row per example:
+**Sources.** The **Example** menu has one section (`<optgroup>`) per source, in the editor's language (`ui/example-sources.ts`, `updateExampleSelectorOptions()`):
+
+- *Built in*: DIP to LED, always present.
+- Web folders, each laid out as `examples/` is and read from its `index.txt` (`exampleSources.web`). By default there are two (`DEFAULT_WEB_SOURCES`): the site's own, headed *RVEduSim*, which is the page's `examples/` or, in the desktop app (which carries no example programs), `https://r-panicker.github.io/RVEduSim/examples/`; and the CG3207 lecture examples (`LECTURE_EXAMPLES`, `docs/miscellaneous/LectureExamples` in the course site's repository). **Settings → Examples** lists them, adds more and removes any. A `github.com` folder (`/tree/<branch>/<path>`, or a repository, read at `HEAD`) is read through `raw.githubusercontent.com` (`examplesBaseUrl()`), any other http(s) URL as the folder itself; one already listed, or text that is not a URL, is refused with the reason. A folder's section is headed with its last path part (the repository's name, or the host, without one); a repeated heading is numbered. Rows of the site's index whose keys are built in are left out; every other folder's keys are prefixed with its source id (`w1:<key>`), so two folders may use the same key.
+- Folders on this computer, added in the same tab, any number: through the desktop app (`pickFolder('examples')`, remembered in the list `examplesFolders` in its settings; `forgetFolder('examples', dir)` drops one), File System Access handles (IndexedDB `kv` / `examplesFolders`, a list), or `<input webkitdirectory>` copies, which are not remembered. With an `index.txt` a folder's rows are the menu; without one, every `.asm`, `.s` and `.c` file is listed by its path, with no memory depths. Keys are `<source id>:<key or path>`. A folder is read again when the window regains focus and before an example is loaded from it.
+
+Nothing is cached: an index and an example are fetched with `cache: 'no-cache'` when the page starts, when the source changes and when the example is selected. A source that cannot be read, or has nothing in the current language, shows one disabled entry saying why (`unavailable: HTTP 404`, `unavailable: offline`, `no C programs`), and Settings shows each source's state. The last entry, *Example sources…*, opens Settings → Examples. The list of web folders is a setting (§6); Reset Tab returns to the two defaults and forgets the folders on this computer.
+
+**`index.txt`.** The file is plain text so that static site generators serve it verbatim. Its table has one row per example:
 
 ```
 | Key | Lang | Label | File | IROM | DMEM | Description |
 ```
 
-`Lang` is `asm` or `c`. `IROM` and `DMEM` are the `IROM_DEPTH_BITS`/`DMEM_DEPTH_BITS` the program needs (memory of `2**bits` bytes; default 9). Selecting an example sets the Linker segment sizes from them, and HDL mode refuses a program that does not fit the loaded `Wrapper.v`. Rows before the first all-dashes row are treated as headers. The parsed table fills `EXAMPLE_MENU`, `EXAMPLE_FILENAMES` and `EXAMPLE_DEPTHS`. Adding an example is a row in the index plus the source file; `riscv_simulator.html` does not change unless a baked example changes, in which case its baked copy must be updated to match. The menu layout assumes up to 15 rows per language. Until the index loads (permanently, over `file://`), the menu holds only the baked example for each language.
+`Lang` is `asm` or `c`. `IROM` and `DMEM` are the `IROM_DEPTH_BITS`/`DMEM_DEPTH_BITS` the program needs (memory of `2**bits` bytes; default 9). Selecting an example sets the Linker segment sizes from them (`applyExampleMemoryConfig()`, from `exampleDepths()`), and HDL mode refuses a program that does not fit the loaded `Wrapper.v`. Rows before the first all-dashes row are treated as headers. Adding an example is a row in the index plus the source file; if a built-in example changes, its baked copy must be updated to match.
 
 ### 9.1 C examples
 
@@ -1297,16 +1440,23 @@ Global shortcuts do not fire while a form field (UART input, address box, find f
 
 ## 12. Automated test suite
 
-The Node/jsdom harness is in [`riscv_simulator_tests/`](riscv_simulator_tests). Every suite loads the page built from `src/` (`page.js`, through `tools/page.js`, with its script and styles inline), so the tests exercise the shipped code rather than a copy of its logic; there is no separate build before testing. The build is not minified unless `RVSIM_TEST_MINIFIED=1`. `test_hdl_folder_browser.js` serves the minified build to Chrome, and `test_electron_app.js` runs the packaged app, which carries `dist/`. `npm test` runs 28 suites; four more need tools `npm test` cannot assume and are run on their own (`npm run test:native`, `test:verilator`, `test:folder`, `test:app`).
+The test harness is in [`riscv_simulator_tests/`](riscv_simulator_tests). Page integration suites load the application built from `src/` (`page.js`, through `tools/page.js`, with scripts and styles inline); no separate build is needed. The build is unminified unless `RVSIM_TEST_MINIFIED=1`. Pure machine tests bundle the modules they exercise. Browser suites serve the application to Chrome, and `test_desktop_app.js` runs the built app. `npm test` runs 37 suites; eight additional suites have separate commands for browser, native-tool or network prerequisites (`test:native`, `test:verilator`, `test:folder`, `test:state`, `test:desktop`, `test:offline-engines`, `test:rendering-browser`, `test:hdl-session-browser`).
 
 Shared infrastructure, not suites: `godbolt_cache.js` with `godbolt_cache*.json` answers the Godbolt compile requests for the examples, and `examples_fetch.js` serves `examples/` from disk. Both stand in for network access that jsdom does not have. `cm6_bundle.min.js` is the CodeMirror bundle injected into each page.
 
-**RTL and engines.** Suites that simulate a processor need its Verilog sources (a Wrapper and core with the standard module names). They read them from the folder named by the environment variable `RVSIM_CORE_DIR`, or from `RV/` beside `riscv_simulator_tests/` when there is one (`core_dir.js`), and skip themselves when there is neither. `test_hdl_native.js`, `test_verilator.js` and `test_electron_app.js` run on the prebuilt core in `examples/hdl/` instead (`coreOrPrebuilt()`; `RVSIM_PREBUILT=1` chooses it even when there is RTL), leaving out only the checks that edit a particular RTL module. The prebuilt gate-level core in `examples/hdl/` (`RV_reference.v`, with `Wrapper.v`) needs no sources. The WASM Icarus engine is read from `HDL_ENGINE_DIR`, default `vendor/verisim/` (`ivlpp`, `ivl`, `vvp`, each `.js` plus `.wasm`). The Emscripten modules are ES modules that use `import.meta`, so Node 20 or later is required.
+**RTL and engines.** Suites that simulate a processor need its Verilog sources (a Wrapper and core with the standard module names). They read them from the folder named by the environment variable `RVSIM_CORE_DIR`, or from `RV/` beside `riscv_simulator_tests/` when there is one (`core_dir.js`), and skip themselves when there is neither. `test_hdl_native.js`, `test_verilator.js` and `test_desktop_app.js` run on the prebuilt core in `examples/hdl/` instead (`coreOrPrebuilt()`; `RVSIM_PREBUILT=1` chooses it even when there is RTL), leaving out only the checks that edit a particular RTL module. The prebuilt gate-level core in `examples/hdl/` (`RV_reference.v`, with `Wrapper.v`) needs no sources. The WASM Icarus engine is read from `HDL_ENGINE_DIR`, default `vendor/verisim/` (`ivlpp`, `ivl`, `vvp`, each `.js` plus `.wasm`). The Emscripten modules are ES modules that use `import.meta`, so Node 20 or later is required.
 
 ### Suites run by `npm test`
 
 | Test script | What it checks |
 |---|---|
+| `test_machine_host.js` | All input syscalls with no browser globals, cancellation, string bounds and the default host. |
+| `test_application_boundaries.js` | Production/test API isolation, startup, toolbar actions, optional/required DOM lookups and editor undo/redo. |
+| `test_multicycle_timing.js` | Distinct configured costs for integer, FP load/store and fused arithmetic through assembly, Step, Back and replay. |
+| `test_hdl_session.js` | Settings and engine changes clear execution state; retained waveform bounds, seek lock, progress LEDs and cancellation ownership. |
+| `test_view_batching.js` | Nested action batches, post-render layout ordering, deferred console rendering and retention, and memory-width cache invalidation. |
+| `test_fp_rounding.js` | Static floating-point rounding modes, ties, subnormals, overflow and fused arithmetic. |
+| `test_compile_races.js` | Superseded C compilation, edits, reset, language and settings changes. |
 | `test_tab_and_autocomplete.js` | CodeMirror key handling: literal Tab, block indent, operand autocomplete, signature help. |
 | `test_breakpoint_highlight_and_snap.js` | Breakpoint snapping from comments, blank lines and directives; the gutter highlight. |
 | `test_jsdom.js` | Boot smoke test. |
@@ -1326,6 +1476,8 @@ Shared infrastructure, not suites: `godbolt_cache.js` with `godbolt_cache*.json`
 | `test_new_c_simulation.js` | Compiles and runs `Circle_delay_accel.c` and `ImageDisplay_autoadvance_accel.c`. |
 | `test_baked_examples_full.js` | Compiles and runs the four heaviest examples, two assembly and two C, checking rendered pixels and UART output. |
 | `test_statement_stepping.js` | Statement Stepping in C and assembly, and stepping back over a statement. |
+| `test_example_sources.js` | The Example menu's sections: built in, the two default web folders (the site's examples without a second DIP to LED, and the lecture examples, from a stand-in), web folders added and removed in Settings through `raw.githubusercontent.com` (URL forms, refusals, its own DIP to LED, a 404 shown as a disabled entry, the list saved, Reset Tab), two local folders with and without `index.txt`, loading from each, and settings saved with a single web folder. |
+| `test_settings_persistence.js` | Settings changed through the controls come back in a second page started with the first one's `localStorage`, the first program assembled into the saved layout; malformed values are ignored; Reset All takes two clicks and removes every `rvsim.*` key. |
 | `test_sim_max_instructions_setting.js` | The run-limit setting and execution-loop throttling. |
 | `test_reset_and_image_display.js` | OLED auto-advance mode 5 rendering, assembly/C pixel parity, peripheral reset. |
 | `test_oled_swap_race.js` | The warning for pixels written after a present without an `OLED_STATUS` read. |
@@ -1340,10 +1492,14 @@ Shared infrastructure, not suites: `godbolt_cache.js` with `godbolt_cache*.json`
 
 | Test script | Needs | What it checks |
 |---|---|---|
-| `test_hdl_native.js` | A native Icarus build (`npm run build:iverilog` in `electron/`, or `HDL_NATIVE_DIR`); `RVSIM_CORE_DIR` optional | Two pages, one bridged to `electron/iverilog/<os>-<arch>` and one to `vendor/verisim/` run in Node, load the same sources as a folder, run 40,000 cycles of DIP to LED and replay a switch change from a checkpoint; recordings and waveforms must be identical. Also folder selection (testbenches, a Vivado `.runs` copy, a duplicate module), re-reading on focus, a compile error, and Reset killing `vvp`. On the native page, chunked runs: a switch moved mid-run, Pause and Run, a breakpoint, *Real time*, no trace, the waveform, the mid-run display against the same point shown from scratch, and a 90,000-cycle run's waveform window against a run from reset. |
-| `test_verilator.js` | Native Icarus and Verilator builds (`npm run build:verilator`), a C++20 compiler (or `RVSIM_FORCE_ZIG=1` with network access, which fetches Zig); `RVSIM_CORE_DIR` optional | The Simulator setting (disabled with a tooltip in a browser); a build reported on the status line and cached by content; a 40,000-cycle run recording what Icarus records; an input change, Resume, the Wrapper-only waveform, a compile error, Reset during a build; live runs (a switch moved mid-run checked against a replay, Pause under real-time pacing, Resume, a breakpoint, typed UART input, the per-simulator cycle defaults, a 5,000,000-cycle run trimmed to its last 2,000,000, a live dump stopping at 20 MB); 200,000 cycles timed on both simulators with the waveform on and off; and, in a separate process, checkpoints (Resume, an input change and both waveforms from one, each equal to a run from reset; a corrupted checkpoint and an `initial` block with `<=` falling back to reset). |
+| `test_hdl_native.js` | Rust, and a native Icarus build (`desktop/scripts/build-iverilog.sh` into `desktop/iverilog/<os>-<arch>`, or `HDL_NATIVE_DIR`); `RVSIM_CORE_DIR` optional | Two pages, one bridged to native Icarus through `rvnative-bridge` (built by cargo, or `RVSIM_BRIDGE`) and one to `vendor/verisim/` run in Node, load the same sources as a folder, run 40,000 cycles of DIP to LED and replay a switch change from a checkpoint; recordings and waveforms must be identical. Also folder selection (testbenches, a Vivado `.runs` copy, a duplicate module), re-reading on focus, a compile error, and Reset killing `vvp`. On the native page, chunked runs: a switch moved mid-run, Pause and Run, a breakpoint, *Real time*, no trace, the waveform, the mid-run display against the same point shown from scratch, and a 90,000-cycle run's waveform window against a run from reset. |
+| `test_verilator.js` | Rust, native Icarus and Verilator builds (`desktop/scripts/build-verilator.sh`), run through `rvnative-bridge`, a C++20 compiler (or `RVSIM_FORCE_ZIG=1` with network access, which fetches Zig); `RVSIM_CORE_DIR` optional | The Simulator setting (disabled with a tooltip in a browser); a build reported on the status line and cached by content; a 40,000-cycle run recording what Icarus records; an input change, Resume, the Wrapper-only waveform, a compile error, Reset during a build; live runs (a switch moved mid-run checked against a replay, Pause under real-time pacing, Resume, a breakpoint, typed UART input, the per-simulator cycle defaults, a 5,000,000-cycle run trimmed to its last 2,000,000, a live dump stopping at 20 MB); 200,000 cycles timed on both simulators with the waveform on and off; and, in a separate process, checkpoints (Resume, an input change and both waveforms from one, each equal to a run from reset; a corrupted checkpoint and an `initial` block with `<=` falling back to reset). |
 | `test_hdl_folder_browser.js` | Chrome (`CHROME_CHANNEL` selects another); `RVSIM_CORE_DIR` | The folder picker in headless Chrome, using an origin-private folder in place of a picked one: what loads, re-reading on focus, the handle surviving a reload, *Clear files* forgetting it, and the `webkitdirectory` fallback. |
-| `test_electron_app.js` | The desktop app (`npm install` and `npm run build:iverilog` in `electron/`), a display; `RVSIM_CORE_DIR` optional | Launches `electron/` through Playwright, or a packaged build named by `RVSIM_APP_EXE`: `app://` loading, no Node in the page, the folder button with the dialog stubbed, Run lighting the LEDs, Verilator selected in Settings and run, a switch flipped during a live run showing on the LEDs before Pause, nothing fetched for the engines, and the folder remembered across a restart. |
+| `test_state_consistency.js` | Chrome (`CHROME_CHANNEL` selects another); `RVSIM_CORE_DIR`; network access to Godbolt for C, through `HTTPS_PROXY` when set | Seeded random sequences of what a user does (microarchitecture from Settings and the strip, predictor and hazard switches, cycles table, clock, Reset Tab, engine, language, examples, the editor-help switch, Assemble, Step, Back, Run and Pause, HDL runs with the processor loaded, the Datapath/Waveform button, the strip's views, ◀ ▶ and maximise, panel chips, reloads, and on one run crossing the phone breakpoint), on a desktop and a phone viewport; after every action each view is compared with the state it shows (the microarchitecture everywhere it appears, the diagram shown, the encoding column, the editor's stage letters, engine and language buttons, the editor-help switch and its compartment, the Example menu, metrics, registers, the waveform's Cycle box, every Settings control, the `<body>` modes and the panel chips), and a reload must bring the settings back unchanged. A failure prints the last actions; `node test_state_consistency.js [steps] [seed]` replays one. |
+| `test_desktop_app.js` | A test-enabled Tauri app (`npm run desktop:build:test`, or `RVSIM_APP_EXE`), `tauri-driver` and the platform's WebDriver (`WebKitWebDriver` on Linux), a display; `RVSIM_CORE_DIR` optional | Launches the app through WebDriver: loading from the app, no Node in the page, the folder button with the dialog's answer given by `RVSIM_TEST_FOLDER`, Run lighting the LEDs, an Icarus run taking a switch while it runs and pausing part-way, Verilator selected in Settings, built and run live with a switch flipped mid-run, nothing fetched for the engines, the folder remembered across a restart, and links to the web reaching the system browser (on Linux, a stand-in `xdg-open` records them) while the window stays on the page. |
+| `test_offline_engines.js` | Chrome/Chromium; no private RTL | Blocks external requests and runs Icarus/WASM and Yosys with the public prebuilt core under a path prefix. |
+| `test_hdl_session_browser.js` | Chrome/Chromium; public prebuilt core | Real Icarus/WASM first Step and canvas rendering, active seek lock, input latency, Pause/Reset races and reload with saved preferences. |
+| `test_rendering_browser.js` | Chrome/Chromium | Step/Back autoscroll, focus, memory width and font changes, resize, mobile transitions and deferred console rendering. |
 
 `oneoff_oled_modes.js` is not a suite. It runs the same programs on the JS model and on the RTL's Wrapper through Icarus and compares the two 96×64 frame buffers pixel by pixel, covering 16- and 24-bit colour, `vary_col`/`vary_row`, both auto-advance directions with wrap and repositioning, and the byte-lane rules of each colour format.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // Reading Verilog sources as text, and the small formats the HDL engine
 // writes for the simulator.
 
@@ -37,6 +40,12 @@ export function hdlModuleBody(src: string | null | undefined, name: string): str
 // it being present, since the generated testbench instantiates it.
 export function hdlFindWrapper(files: HdlSource[] = hdlSources.files): HdlSource | null {
   return files.find(f => /^\s*module\s+Wrapper\b/m.test(f.src)) || null;
+}
+
+// Every loaded file that declares the Wrapper. The testbench instantiates
+// it by name, so a run needs exactly one.
+export function hdlWrappers(files: HdlSource[] = hdlSources.files): HdlSource[] {
+  return files.filter(f => /^\s*module\s+Wrapper\b/m.test(f.src));
 }
 
 export function hdlHex32(v: number): string { return (v >>> 0).toString(16).padStart(8, '0'); }

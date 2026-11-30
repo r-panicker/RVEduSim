@@ -1,7 +1,11 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // Fetching, decoding and executing one instruction: RV32I, M, F and D, A
 // and the RV64 word forms, and the RARS ecall services.
 
 import { sext } from '../asm/operands';
+import { fpBinary, fpConvert, fpFma, fpRoundingMode, fpSqrt } from './float';
 import { dregs, fpBits, getS, getSBits, setS, setSBits } from './fpregs';
 import { host } from './host';
 import { getMemByte, readMem, readMemSigned, setMemByte, writeMem } from './memory';
@@ -120,15 +124,15 @@ export function decodeAndExecute(instr32: number, addr: number) {
     case 0b1001011: // FNMSUB
     case 0b1001111: // FNMADD
       {
-        // Fused in the spec; here the product of two singles is exact in
-        // a double, so .s is effectively fused, and .d rounds twice.
+        // Transform the signs before the single, correctly rounded FMA.
         const rs3 = (instr32 >> 27) & 0x1F;
         const funct2 = (instr32 >> 25) & 0x3;
         const neg = opcode === 0b1001011 || opcode === 0b1001111;   // fnm*
         const sub = opcode === 0b1000111 || opcode === 0b1001111;   // f*sub, fnmadd
-        const fma = (a: number, b: number, c: number) => (neg ? -(a * b) : a * b) + (sub ? -c : c);
-        if (funct2 === 0) setS(rd, fma(getS(rs1), getS(rs2), getS(rs3)));
-        else if (funct2 === 1) dregs[rd] = fma(dregs[rs1], dregs[rs2], dregs[rs3]);
+        const fma = (a: number, b: number, c: number, double: boolean) =>
+          fpFma(neg ? -a : a, b, sub ? -c : c, double, funct3);
+        if (funct2 === 0) setS(rd, fma(getS(rs1), getS(rs2), getS(rs3), false));
+        else if (funct2 === 1) dregs[rd] = fma(dregs[rs1], dregs[rs2], dregs[rs3], true);
       }
       break;
     case 0b0010011: // ALU IMMEDIATE
@@ -262,7 +266,7 @@ export function mulhsu(a: number, b: number) {
 }
 
 export function fpRound(v: number, rm: number) {
-  switch (rm) {
+  switch (fpRoundingMode(rm)) {
     case 1: return Math.trunc(v);                               // rtz
     case 2: return Math.floor(v);                               // rdn
     case 3: return Math.ceil(v);                                // rup
@@ -306,8 +310,8 @@ export function fpSignInject(aSign: number, bSign: number, funct3: number) {
 }
 
 // funct3 is the rounding mode for the arithmetic and the conversions and
-// selects the operation for the rest. Arithmetic always rounds to nearest
-// even, which is what JS does; the conversions to integer honour it.
+// selects the operation for the rest. Arithmetic rounds once, in the
+// destination format, using the encoded mode (dyn retains reset RNE).
 export function executeFP(instr32: number, rd: number, funct3: number, rs1: number, rs2: number, funct7: number) {
   // fmt is funct7's low bit, except fcvt.s.d, whose fmt names the result.
   const isDouble = (funct7 & 1) === 1 || funct7 === 0b0100000;
@@ -315,15 +319,15 @@ export function executeFP(instr32: number, rd: number, funct3: number, rs1: numb
   if (isDouble) {
     const a = dregs[rs1], b = dregs[rs2];
     switch (funct7) {
-      case 0b0000001: dregs[rd] = a + b; break;                            // FADD.D
-      case 0b0000101: dregs[rd] = a - b; break;                            // FSUB.D
-      case 0b0001001: dregs[rd] = a * b; break;                            // FMUL.D
-      case 0b0001101: dregs[rd] = a / b; break;                            // FDIV.D
-      case 0b0101101: if (rs2 === 0) dregs[rd] = Math.sqrt(a); break;      // FSQRT.D
+      case 0b0000001: dregs[rd] = fpBinary('add', a, b, true, funct3); break;                            // FADD.D
+      case 0b0000101: dregs[rd] = fpBinary('sub', a, b, true, funct3); break;                            // FSUB.D
+      case 0b0001001: dregs[rd] = fpBinary('mul', a, b, true, funct3); break;                            // FMUL.D
+      case 0b0001101: dregs[rd] = fpBinary('div', a, b, true, funct3); break;                            // FDIV.D
+      case 0b0101101: if (rs2 === 0) dregs[rd] = fpSqrt(a, true, funct3); break;      // FSQRT.D
       case 0b0010101: if (funct3 <= 1) dregs[rd] = fpMinMax(a, b, funct3 === 1); break; // FMIN.D / FMAX.D
       case 0b1100001: if (rs2 <= 1) cpu.regs[rd] = fpToInt(a, rs2 === 1, funct3); break;    // FCVT.W[U].D
       case 0b1101001: if (rs2 <= 1) dregs[rd] = rs2 === 1 ? unsigned(cpu.regs[rs1]) : cpu.regs[rs1]; break; // FCVT.D.W[U]
-      case 0b0100000: if (rs2 === 1) setS(rd, a); break;                   // FCVT.S.D
+      case 0b0100000: if (rs2 === 1) setS(rd, fpConvert(a, false, funct3)); break;                   // FCVT.S.D
       case 0b0100001: if (rs2 === 0) dregs[rd] = getS(rs1); break;         // FCVT.D.S
       case 0b0010001:                                                      // FSGNJ[N|X].D
         if (funct3 <= 2) {
@@ -343,18 +347,18 @@ export function executeFP(instr32: number, rd: number, funct3: number, rs1: numb
   } else {
     const a = getS(rs1), b = getS(rs2);
     switch (funct7) {
-      case 0b0000000: setS(rd, a + b); break;                              // FADD.S
-      case 0b0000100: setS(rd, a - b); break;                              // FSUB.S
-      case 0b0001000: setS(rd, a * b); break;                              // FMUL.S
-      case 0b0001100: setS(rd, a / b); break;                              // FDIV.S
-      case 0b0101100: if (rs2 === 0) setS(rd, Math.sqrt(a)); break;        // FSQRT.S
+      case 0b0000000: setS(rd, fpBinary('add', a, b, false, funct3)); break;                              // FADD.S
+      case 0b0000100: setS(rd, fpBinary('sub', a, b, false, funct3)); break;                              // FSUB.S
+      case 0b0001000: setS(rd, fpBinary('mul', a, b, false, funct3)); break;                              // FMUL.S
+      case 0b0001100: setS(rd, fpBinary('div', a, b, false, funct3)); break;                              // FDIV.S
+      case 0b0101100: if (rs2 === 0) setS(rd, fpSqrt(a, false, funct3)); break;        // FSQRT.S
       case 0b0010100: if (funct3 <= 1) setS(rd, fpMinMax(a, b, funct3 === 1)); break; // FMIN.S / FMAX.S
       case 0b1100000: if (rs2 <= 1) cpu.regs[rd] = fpToInt(a, rs2 === 1, funct3); break;  // FCVT.W[U].S
       case 0b1110000: // FMV.X.W moves the low word as it is; FCLASS.S shares funct7
         if (funct3 === 0b000) cpu.regs[rd] = fpBits[2 * rs1] | 0;
         else if (funct3 === 0b001) cpu.regs[rd] = fclass(a, false);
         break;
-      case 0b1101000: if (rs2 <= 1) setS(rd, rs2 === 1 ? unsigned(cpu.regs[rs1]) : cpu.regs[rs1]); break; // FCVT.S.W[U]
+      case 0b1101000: if (rs2 <= 1) setS(rd, fpConvert(rs2 === 1 ? unsigned(cpu.regs[rs1]) : cpu.regs[rs1], false, funct3)); break; // FCVT.S.W[U]
       case 0b1111000: if (funct3 === 0b000) setSBits(rd, cpu.regs[rs1]); break; // FMV.W.X
       case 0b0010000:                                                      // FSGNJ[N|X].S
         if (funct3 <= 2) {
@@ -384,7 +388,6 @@ export function fclass(f: number, isDouble: boolean) {
   if (Math.abs(f) < minNormal) return neg ? 0x004 : 0x020;
   return neg ? 0x002 : 0x040;
 }
-
 
 export function executeAtomic(instr32: number, rd: number, funct3: number, rs1: number, rs2: number, funct7: number) {
   if (funct3 !== 0b010) return;
@@ -449,33 +452,24 @@ export function handleECall() {
       break;
     case 5: // read_int -> a0
       {
-        let val = 0;
-        if (typeof prompt === 'function') {
-          const input = host.readInput('RARS Syscall 5 (read_int): Enter integer:');
-          val = parseInt(input ?? '', 10) || 0;
-        }
+        const input = host.readInput('RARS Syscall 5 (read_int): Enter integer:');
+        const val = parseInt(input ?? '', 10) || 0;
         cpu.regs[10] = val | 0;
         host.log(`[Syscall read_int]: ${val}`, 'info');
       }
       break;
     case 6: // read_float -> fa0
       {
-        let val = 0.0;
-        if (typeof prompt === 'function') {
-          const input = host.readInput('RARS Syscall 6 (read_float): Enter float:');
-          val = parseFloat(input ?? '') || 0.0;
-        }
+        const input = host.readInput('RARS Syscall 6 (read_float): Enter float:');
+        const val = parseFloat(input ?? '') || 0.0;
         setS(10, val);
         host.log(`[Syscall read_float]: ${val}`, 'info');
       }
       break;
     case 7: // read_double -> fa0
       {
-        let val = 0.0;
-        if (typeof prompt === 'function') {
-          const input = host.readInput('RARS Syscall 7 (read_double): Enter double:');
-          val = parseFloat(input ?? '') || 0.0;
-        }
+        const input = host.readInput('RARS Syscall 7 (read_double): Enter double:');
+        const val = parseFloat(input ?? '') || 0.0;
         dregs[10] = val;
         host.log(`[Syscall read_double]: ${val}`, 'info');
       }
@@ -483,10 +477,7 @@ export function handleECall() {
     case 8: // read_string (a0 = buffer addr, a1 = max length)
       {
         const maxLen = Math.max(0, a1);
-        let input = '';
-        if (typeof prompt === 'function') {
-          input = host.readInput(`RARS Syscall 8 (read_string): Enter string (max ${maxLen} chars):`) || '';
-        }
+        const input = host.readInput(`RARS Syscall 8 (read_string): Enter string (max ${maxLen} chars):`) || '';
         let addr = a0 >>> 0;
         const copyLen = Math.min(input.length, Math.max(0, maxLen - 1));
         for (let i = 0; i < copyLen; i++) {
@@ -517,11 +508,8 @@ export function handleECall() {
       break;
     case 12: // read_char -> a0
       {
-        let ch = '\0';
-        if (typeof prompt === 'function') {
-          const input = host.readInput('RARS Syscall 12 (read_char): Enter character:') || '';
-          if (input.length > 0) ch = input[0];
-        }
+        const input = host.readInput('RARS Syscall 12 (read_char): Enter character:') || '';
+        const ch = input[0] ?? '\0';
         cpu.regs[10] = ch.charCodeAt(0) & 0xFF;
         host.log(`[Syscall read_char]: '${ch}'`, 'info');
       }

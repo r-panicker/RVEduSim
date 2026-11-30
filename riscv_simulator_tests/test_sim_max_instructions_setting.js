@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // test_sim_max_instructions_setting.js
 // Verification of the Max Instructions / Cycle (Batch Limit) setting in the Simulator Settings tab
 
@@ -17,10 +20,9 @@ const dom = new JSDOM(htmlContent, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -58,41 +60,43 @@ setTimeout(async () => {
     if (parseInt(maxInstrInput.value, 10) !== 100000000) {
       throw new Error(`Expected default HTML value 100000000, got ${maxInstrInput.value}`);
     }
-    if (win.run.maxInstructions !== 100000000) {
-      throw new Error(`Expected default window.run.maxInstructions 100000000, got ${win.run.maxInstructions}`);
+    if (win.rvsimTest.run.maxInstructions !== 100000000) {
+      throw new Error(`Expected default window.run.maxInstructions 100000000, got ${win.rvsimTest.run.maxInstructions}`);
     }
     console.log('✅ Default maxInstructionsPerRun is 100,000,000');
 
     // 3. Open settings modal on simulator tab
-    win.openSettingsModal('simulator');
+    win.rvsimTest.openSettingsModal('simulator');
     if (doc.getElementById('settingsContent-simulator').style.display === 'none') {
       throw new Error('Simulator settings tab should be visible');
     }
     if (parseInt(maxInstrInput.value, 10) !== 100000000) {
-      throw new Error(`Expected buildCyclesPanel to set input value to 100000000, got ${maxInstrInput.value}`);
+      throw new Error(`Expected the field to show 100000000, got ${maxInstrInput.value}`);
     }
     console.log('✅ openSettingsModal("simulator") properly synchronizes field value');
 
     // 4. Update the input value and apply settings
+    // Typed, then Apply: leaving the field to click Apply raises its change event.
     maxInstrInput.value = '50000000';
-    win.applyAndCloseSettings();
-    if (win.run.maxInstructions !== 50000000) {
-      throw new Error(`Expected maxInstructionsPerRun to update to 50000000, got ${win.run.maxInstructions}`);
+    maxInstrInput.dispatchEvent(new win.Event('change', { bubbles: true }));
+    win.rvsimTest.applyAndCloseSettings();
+    if (win.rvsimTest.run.maxInstructions !== 50000000) {
+      throw new Error(`Expected maxInstructionsPerRun to update to 50000000, got ${win.rvsimTest.run.maxInstructions}`);
     }
     console.log('✅ applyAndCloseSettings() successfully updated maxInstructionsPerRun to 50,000,000');
 
     // 5. Re-open modal and verify the updated value is populated
-    win.openSettingsModal('simulator');
+    win.rvsimTest.openSettingsModal('simulator');
     if (parseInt(maxInstrInput.value, 10) !== 50000000) {
       throw new Error(`Expected reopened modal to show 50000000, got ${maxInstrInput.value}`);
     }
     console.log('✅ Re-opening modal retains updated value 50,000,000');
 
-    // 6. Test Reset Defaults
-    win.switchSettingsTab('simulator');
-    win.resetCurrentSettingsTab();
-    if (win.run.maxInstructions !== 100000000) {
-      throw new Error(`Expected resetCurrentSettingsTab to restore 100000000, got ${win.run.maxInstructions}`);
+    // 6. Test Reset Tab
+    win.rvsimTest.switchSettingsTab('simulator');
+    win.rvsimTest.resetCurrentSettingsTab();
+    if (win.rvsimTest.run.maxInstructions !== 100000000) {
+      throw new Error(`Expected resetCurrentSettingsTab to restore 100000000, got ${win.rvsimTest.run.maxInstructions}`);
     }
     if (parseInt(maxInstrInput.value, 10) !== 100000000) {
       throw new Error(`Expected resetCurrentSettingsTab to update input to 100000000, got ${maxInstrInput.value}`);
@@ -100,15 +104,15 @@ setTimeout(async () => {
     console.log('✅ resetCurrentSettingsTab() successfully reverted maxInstructionsPerRun to 100,000,000');
 
     // 7. Test running a program with custom limit
-    win.run.maxInstructions = 25000;
-    win.setLanguageMode('asm');
-    await win.loadExample('fib');
-    win.assembleOnly();
-    win.runProgram();
+    win.rvsimTest.run.maxInstructions = 25000;
+    win.rvsimTest.setLanguageMode('asm');
+    await win.rvsimTest.loadExample('fib');
+    win.rvsimTest.assembleOnly();
+    win.rvsimTest.runProgram();
 
     setTimeout(async () => {
-      if (win.run.finished || win.cpu.pc > 0) {
-        console.log(`✅ Simulation ran successfully with custom maxInstructionsPerCycle (25,000). Finished: ${win.run.finished}`);
+      if (win.rvsimTest.run.finished || win.rvsimTest.cpu.pc > 0) {
+        console.log(`✅ Simulation ran successfully with custom maxInstructionsPerCycle (25,000). Finished: ${win.rvsimTest.run.finished}`);
       } else {
         throw new Error('Simulation did not execute properly with custom maxInstructionsPerCycle');
       }

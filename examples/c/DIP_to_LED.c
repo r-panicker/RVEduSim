@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // DIP switches mirrored to LEDs, continuously (C translation of DIP_to_LED.asm)
 
 // Memory this program needs: IROM_DEPTH_BITS 9, DMEM_DEPTH_BITS 9

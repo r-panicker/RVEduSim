@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // Operand parsing shared by the assembler: register names, immediates
 // (with %hi/%lo and character literals) and memory operands.
 

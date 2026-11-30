@@ -1,15 +1,17 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+import { hdlHost } from './host';
 // The optional cross-check of an HDL run against the JavaScript
 // functional model.
 
+import { observeWrites } from '../machine/memory';
+import { loadProgram } from '../machine/reset';
+import { accel, board, cpu, layout, program, run, stepHistory } from '../machine/state';
 import { hdlLog } from './engine';
 import { hdlSeek } from './seek';
 import { hdlBuild, hdlRec, type HdlTrace } from './state';
 import { hdlHex32 } from './verilog';
-import { observeWrites } from '../machine/memory';
-import { loadProgram } from '../machine/reset';
-import { accel, board, cpu, layout, program, run, stepHistory } from '../machine/state';
-import { setStatus } from '../ui/editor';
-import { executeOne, sourceLineForPc } from '../ui/execution';
 
 // Off by default: it costs a second execution of the whole program, and
 // the point of HDL mode is usually to run the hardware, not to grade it.
@@ -78,7 +80,7 @@ export async function hdlCompareWithJs() {
          (jsReg.length < hwReg.length || jsMem.length < hwMem.length); n++) {
       curPc = cpu.pc >>> 0;
       cpu.lastExecutedRd = -1;
-      executeOne();
+      hdlHost.executeOne();
       const rd = cpu.lastExecutedRd;
       if (rd > 0 && (cpu.regs[rd] | 0) !== jsShadow[rd]) {
         jsShadow[rd] = cpu.regs[rd] | 0;
@@ -100,7 +102,7 @@ export async function hdlCompareWithJs() {
   };
   const dr = hdlRec.trace.regBank ? firstDiff(hwReg, jsReg, (a, b) => a.r === b.r && a.v === b.v) : null;
   const dm = firstDiff(hwMem, jsMem, (a, b) => a.a === b.a && a.v === b.v);
-  const by = (d: { js: { pc: number } | null }) => d && d.js ? ' by the instruction at 0x' + d.js.pc.toString(16) + ' (line ' + sourceLineForPc(d.js.pc) + ')' : '';
+  const by = (d: { js: { pc: number } | null }) => d && d.js ? ' by the instruction at 0x' + d.js.pc.toString(16) + ' (line ' + hdlHost.sourceLineForPc(d.js.pc) + ')' : '';
   let msg: string | null = null;
   if (dr && (!dm || dr.hw.cyc <= dm.hw.cyc)) {
     msg = 'first difference at cycle ' + dr.hw.cyc + ': the hardware set x' + dr.hw.r + ' = 0x' + hdlHex32(dr.hw.v) +
@@ -118,13 +120,13 @@ export async function hdlCompareWithJs() {
   if (!msg) {
     hdlLog('Cross-check: your hardware matches the functional model: ' + hwReg.length + ' register changes and ' +
       hwMem.length + ' data-memory byte writes' + upTo + '.', 'sys');
-    setStatus('HDL matches the functional model', 'success');
+    hdlHost.setStatus('HDL matches the functional model', 'success');
   } else {
     hdlLog('Cross-check: ' + msg + '.', 'err');
     hdlLog('If the program reads UART input, expect a divergence there: the two ' +
       'engines deliver input on different schedules. Otherwise this is where to ' +
       'start debugging your RTL.', 'warn');
-    setStatus('HDL diverges from the functional model at cycle ' + ((dr && dr.hw.cyc) || (dm && dm.hw.cyc) || 0), 'error');
+    hdlHost.setStatus('HDL diverges from the functional model at cycle ' + ((dr && dr.hw.cyc) || (dm && dm.hw.cyc) || 0), 'error');
   }
   hdlSeek(at);
 }

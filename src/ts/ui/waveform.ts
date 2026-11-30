@@ -1,26 +1,30 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+import { viewEffects } from './view-effects';
 // The waveform viewer, the HDL downloads (VCD and testbench) and the HDL
 // simulation settings.
 
 import { hdlVcdText, type HdlWave } from '../hdl/checkpoints';
 import { HDL_MAX_CYCLES, HDL_VL_MAX_RUN, hdlCyclesFor, hdlLog, hdlNative, hdlStatus } from '../hdl/engine';
-import { hdlQueueResim } from '../hdl/inputs';
-import { hdlDiscoverRegBank, hdlMemFiles } from '../hdl/memory-images';
-import { hdlCurrentInputs, hdlDiscardTrace, hdlWithBusy } from '../hdl/run';
+import { hdlDiscoverRegBank } from '../hdl/memory-images';
+import { hdlCurrentInputs, hdlDiscardTrace } from '../hdl/run';
 import { hdlCurrentCycle, hdlSeek } from '../hdl/seek';
-import { hdlActivity, hdlBuild, hdlConfig, hdlRec, hdlSources, hdlRecording } from '../hdl/state';
-import { hdlPostSynthCheck, loadYosysEngine } from '../hdl/synthesis';
+import { hdlActivity, hdlBuild, hdlConfig, hdlIsActive, hdlRec } from '../hdl/state';
+import { loadYosysEngine } from '../hdl/synthesis';
 import { hdlBuildTestbench } from '../hdl/testbench';
-import { hdlFindWrapper } from '../hdl/verilog';
-import { loadProgram } from '../machine/reset';
-import { program, ui } from '../machine/state';
-import { updateDatapathPanelAvailability, updateVizButton } from './datapath';
-import { setStatus } from './editor';
-import { updateWaveformPanelAvailability } from './examples-language';
-import { downloadTextFile } from './execution';
-import { escapeHtml, mobileMode, panelDock, setMobileTab, setPanelVisible } from './panels';
-import { updateToolbarButtonStates } from './run-control';
-import { byId, targetEl } from './dom';
+import { ui } from '../machine/state';
+
+import { setStatus } from './console';
+import { downloadTextFile } from './download-file';
+import { mobileMode, panelDock, setMobileTab, setPanelVisible } from './panels';
+import { setSettingsRegFound } from './settings-state';
+import { updateWaveformPanelAvailability } from './strip-layout';
+
 import { errorMessage } from '../errors';
+import { byId, targetEl } from './dom';
+import { pageMode, setPageMode } from './page-layout';
+import { afterViewFlush, redraw } from './views.svelte';
 
 export function hdlDownloadVcd() {
   if (!hdlBuild.lastVcd) return;
@@ -145,8 +149,13 @@ export function parseVcd(text: string): ParsedVcd {
   };
 
   // Value changes: one per line, which is what every VCD writer emits.
+  // Values before the first timestamp are the dump's starting values and
+  // belong to that timestamp: a dump that starts late (+VCDFROM) writes
+  // them first, and at time 0 they would put its start at cycle 0.
   const body = endDefs >= 0 ? text.slice(text.indexOf('$end', endDefs) + 4) : '';
   const lines = body.split('\n');
+  let before: [string, string][] | null = [];
+  const value = (id: string, v: string) => { if (before) before.push([id, v]); else record(id, v); };
   for (let li = 0; li < lines.length; li++) {
     const line = lines[li].trim();
     if (!line) continue;
@@ -154,18 +163,22 @@ export function parseVcd(text: string): ParsedVcd {
     const c0 = line[0];
     if (c0 === '#') {
       const nt = parseInt(line.slice(1), 10);
-      if (Number.isFinite(nt)) { t = nt; if (t > endTime) endTime = t; }
+      if (Number.isFinite(nt)) {
+        t = nt; if (t > endTime) endTime = t;
+        if (before) { const b = before; before = null; for (const [id, v] of b) record(id, v); }
+      }
       continue;
     }
     if (c0 === '$') continue;   // $dumpvars / $end / $dumpoff wrappers
     if (c0 === 'b' || c0 === 'B' || c0 === 'r' || c0 === 'R') {
       const sp = line.indexOf(' ');
-      if (sp > 0) record(line.slice(sp + 1).trim(), line.slice(0, sp));
+      if (sp > 0) value(line.slice(sp + 1).trim(), line.slice(0, sp));
       continue;
     }
     // Scalar: one value character immediately followed by the id.
-    record(line.slice(1).trim(), c0);
+    value(line.slice(1).trim(), c0);
   }
+  if (before) for (const [id, v] of before) record(id, v);
 
   return { timescale, vars, byPath, changes, root, endTime };
 }
@@ -183,6 +196,22 @@ export function waveTicksPerCycle(p: ParsedVcd | null) {
   const period = c.times[2] - c.times[0];
   return period > 0 ? period : 10;
 }
+
+// Cycle c starts at a rising edge (the testbench's cycle 0 at the last
+// one in reset), so a cycle's box on the waveform is the instruction that
+// executes in it. The offset of those edges is read from CLK too.
+export function waveCycleT0(p: ParsedVcd | null) {
+  const tpc = waveTicksPerCycle(p);
+  const clk = p && (p.byPath.get('cg3207_hdl_tb.CLK') ||
+    p.vars.find(v => v.name === 'CLK' || v.name === 'clk'));
+  const c = clk && p.changes.get(clk.id);
+  if (c) for (let i = 0; i < c.times.length; i++) {
+    if (c.values[i] === '1') return ((c.times[i] % tpc) + tpc) % tpc;
+  }
+  return tpc / 2;
+}
+export function waveTimeOfCycle(p: ParsedVcd, cycle: number) { return cycle * waveTicksPerCycle(p) + waveCycleT0(p); }
+export function waveCycleOfTime(p: ParsedVcd, t: number) { return (t - waveCycleT0(p)) / waveTicksPerCycle(p); }
 
 export function waveEnsureParsed() {
   if (!hdlBuild.lastVcd) { waveParsed = null; waveParsedFrom = null; return null; }
@@ -302,11 +331,9 @@ export function waveFormatValue(raw: string | null | undefined, width: number) {
 export function waveDockEl() { return byId('waveDock'); }
 
 export function setWaveHeight(px: number | null, persist: boolean) {
-  const dock = waveDockEl();
-  if (!dock) return;
   const max = Math.max(120, window.innerHeight - 220);
   const h = Math.max(120, Math.min(px ?? WAVE_H_DEFAULT, max));
-  dock.style.flex = '0 0 ' + h + 'px';
+  setWaveView({ flex: '0 0 ' + h + 'px' });
   if (persist) { try { localStorage.setItem(WAVE_H_KEY, String(h)); } catch (e) { /* private mode */ } }
 }
 
@@ -319,26 +346,21 @@ export function waveSavedHeight() {
 // setWaveHeight writes an inline flex, which outranks any rule, so folding
 // and the in-panel layout have to clear it rather than style around it.
 export function waveApplyDockSize() {
-  const dock = waveDockEl();
-  if (!dock) return;
-  if (waveInPanel() || !document.body.classList.contains('wave-open')) {
-    dock.style.flex = '';
+  if (waveInPanel() || !pageMode.waveOpen) {
+    setWaveView({ flex: null });
   } else {
     setWaveHeight(waveSavedHeight(), false);
   }
 }
 
-export function initWaveResizer() {
-  const bar = byId('waveResizer');
+// Dragging the bar above the strip. It grows upwards, so dragging up makes
+// it taller.
+export function onWaveResizeStart(e: PointerEvent) {
+  const bar = e.currentTarget as HTMLElement;
   const el = waveDockEl();
-  if (!bar || !el) return;
-
-  let startY = 0, startH = 0;
-  const move = (e: { clientY: number; }) => {
-    // The strip grows upwards, so dragging up makes it taller.
-    setWaveHeight(startH + (startY - e.clientY), false);
-    drawWaveforms();
-  };
+  if (!el) return;
+  const startY = e.clientY, startH = el.getBoundingClientRect().height;
+  const move = (ev: PointerEvent) => { setWaveHeight(startH + (startY - ev.clientY), false); drawWaveforms(); };
   const up = () => {
     bar.classList.remove('dragging');
     window.removeEventListener('pointermove', move);
@@ -346,20 +368,19 @@ export function initWaveResizer() {
     setWaveHeight(el.getBoundingClientRect().height, true);
     drawWaveforms();
   };
-  bar.addEventListener('pointerdown', e => {
-    startY = e.clientY;
-    startH = el.getBoundingClientRect().height;
-    bar.classList.add('dragging');
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    e.preventDefault();
-  });
-  bar.addEventListener('dblclick', () => { setWaveHeight(WAVE_H_DEFAULT, true); drawWaveforms(); });
+  bar.classList.add('dragging');
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  e.preventDefault();
+}
 
-  if (window.ResizeObserver) {
-    new ResizeObserver(() => { if (waveOpen) drawWaveforms(); }).observe(el);
-  }
+export function onWaveResizeReset() {
+  setWaveHeight(WAVE_H_DEFAULT, true);
+  drawWaveforms();
+}
 
+// Whether the strip was open when the page was last left.
+export function initWaveDock() {
   try { waveOpen = localStorage.getItem(WAVE_OPEN_KEY) === '1'; } catch (e) { waveOpen = false; }
   applyWaveOpen();
 }
@@ -367,17 +388,16 @@ export function initWaveResizer() {
 export function applyWaveOpen() {
   // Only ever open in HDL mode: there are no waveforms to show otherwise.
   const on = waveOpen && ui.engine === 'hdl';
-  document.body.classList.toggle('wave-open', on);
-  const fold = byId<HTMLButtonElement>('waveFoldBtn');
-  if (fold) fold.title = 'Hide the waveform';
-  if (typeof updateVizButton === 'function') updateVizButton();
+  setPageMode({ waveOpen: on });
+  if (waveView.foldTitle !== 'Hide the waveform') { waveView = { ...waveView, foldTitle: 'Hide the waveform' }; redraw('waveform'); }
+  viewEffects.updateVizButton();
   waveApplyDockSize();
   // As a panel it is shown by its tab, not by folding.
   if (on || waveInPanel()) updateWaveView();
 }
 
 export function waveInPanel() {
-  return document.body.classList.contains('wave-in-panel');
+  return pageMode.waveInPanel;
 }
 
 export function toggleWaveDock() {
@@ -411,50 +431,42 @@ export function waveRevealForRun() {
 
 // The button belongs to HDL mode, the way Locals belongs to C mode.
 export function updateWaveAvailability() {
-  if (typeof updateWaveformPanelAvailability === 'function') updateWaveformPanelAvailability();
-  if (document.body.dataset.booted) updateDatapathPanelAvailability();
+  updateWaveformPanelAvailability();
+  if (document.body.dataset.booted) viewEffects.updateDatapathPanelAvailability();
   applyWaveOpen();
 }
 
-// Turning the dump on mid-session needs the run replayed to produce one;
-// with no run recorded yet, the next Run produces it anyway.
-export function waveEnableVcdAndRerun() {
+export function waveEnableVcd() {
   setHdlDumpVcd(true);
-  const cb = byId<HTMLInputElement>('hdlVcd');
-  if (cb) cb.checked = true;
-  if (hdlRec.trace) hdlQueueResim('re-simulated with the VCD dump on');
 }
 
 export function updateWaveView() {
+  if (!hdlBuild.lastVcd) {
+    waveParsed = null;
+    waveParsedFrom = null;
+    waveParsedAt = waveParseMs = 0;
+    waveStart = 0;
+    waveSpan = waveDefaultSpan();
+    waveSpanChosen = false;
+    waveDropped = 0;
+  }
   const dock = waveDockEl();
-  if (!dock || !(document.body.classList.contains('wave-open') || waveInPanel())) return;
+  if (!dock || !(pageMode.waveOpen || waveInPanel())) return;
   waveApplyDefaultSpan();
-  const notice = byId('waveNotice');
-  const info = byId('waveInfo');
-
-  const say = (html: string) => {
-    dock.classList.add('wave-empty');
-    if (notice) notice.innerHTML = html;
-    if (info) info.textContent = '';
+  const say = (notice: WaveNotice) => {
+    waveView = { ...waveView, notice, info: '', empty: true, names: [], picker: null };
+    redraw('waveform');
     const box = byId<HTMLInputElement>('waveCycleInput');
     if (box) box.value = '';
   };
 
-  if (!hdlConfig.dumpVcd) {
-    say('Waveforms come from the VCD dump, which is off. ' +
-      '<button type="button" onclick="waveEnableVcdAndRerun()">Turn it on and re-run</button>');
-    return;
-  }
+  if (!hdlConfig.dumpVcd) { say('vcdOff'); return; }
   const p = waveEnsureParsed();
-  if (!p) { say('Run the program to record a waveform.'); return; }
-  if (!waveSignals.length) {
-    say('No signals selected. Use <b>+ Signal</b> to pick some, ' +
-      'or <button type="button" onclick="waveResetSignals()">go back to the defaults</button>.');
-    return;
-  }
+  if (!p) { say('noRun'); return; }
+  if (!waveSignals.length) { say('noSignals'); return; }
 
-  dock.classList.remove('wave-empty');
-  const cursor = Math.min(hdlCurrentCycle(), waveActiveEndCycle());
+  if (waveView.notice || waveView.empty) { waveView = { ...waveView, notice: null, empty: false }; redraw('waveform'); }
+  const cursor = Math.max(waveFirstCycle(p), Math.min(hdlCurrentCycle(), waveActiveEndCycle()));
 
   // Follow the cursor: only move the window when it walks off the edge,
   // so stepping within view does not scroll under the reader.
@@ -472,13 +484,33 @@ export function updateWaveView() {
 // on every row keeps two instances of a module distinguishable.
 export const WAVE_PICKER_LIMIT = 200;
 
+// What the dock's header, signal picker, notice and signal names show
+// (Waveform.svelte); the waveform itself is drawn on its canvas here.
+export type WaveNotice = 'vcdOff' | 'noRun' | 'noSignals';
+export type WavePickerItem = { path: string; on: boolean; width: string };
+export let waveView = {
+  notice: null as WaveNotice | null,
+  info: '',
+  foldTitle: 'Fold the waveform strip',
+  pickerOpen: false,
+  // null: no run to list the signals of.
+  picker: null as { items: WavePickerItem[]; more: number } | null,
+  names: [] as { path: string; label: string }[],
+  // Nothing to draw: the notice says why.
+  empty: false,
+  // The strip's height while it is open at the bottom; null leaves it to
+  // the stylesheet.
+  flex: null as string | null,
+};
+function setWaveView(part: Partial<typeof waveView>) {
+  waveView = { ...waveView, ...part };
+  redraw('waveform');
+}
+
 export function toggleWavePicker() {
-  const el = byId('wavePicker');
-  if (!el) return;
-  el.hidden = !el.hidden;
-  const btn = byId<HTMLButtonElement>('waveAddBtn');
-  if (btn) btn.classList.toggle('active', !el.hidden);
-  if (!el.hidden) {
+  waveView = { ...waveView, pickerOpen: !waveView.pickerOpen };
+  redraw('waveform');
+  if (waveView.pickerOpen) {
     renderWavePicker();
     const f = byId<HTMLInputElement>('wavePickerFilter');
     if (f) f.focus();
@@ -486,59 +518,28 @@ export function toggleWavePicker() {
 }
 
 export function renderWavePicker() {
-  const list = byId('wavePickerList');
-  const picker = byId('wavePicker');
-  if (!list || !picker || picker.hidden) return;
-  if (!waveParsed) {
-    list.innerHTML = '<div class="wave-picker-empty">Run with the VCD dump on to see the signal list.</div>';
-    return;
+  if (!waveView.pickerOpen) return;
+  let picker: typeof waveView.picker = null;
+  if (waveParsed) {
+    const f = byId<HTMLInputElement>('wavePickerFilter');
+    const q = (f && f.value || '').toLowerCase();
+    const hits = waveParsed.vars.filter((v: { path: string; }) => !q || v.path.toLowerCase().includes(q));
+    picker = {
+      items: hits.slice(0, WAVE_PICKER_LIMIT).map(v => ({
+        path: v.path, on: waveSignals.includes(v.path), width: v.width > 1 ? '[' + (v.width - 1) + ':0]' : '1',
+      })),
+      more: Math.max(0, hits.length - WAVE_PICKER_LIMIT),
+    };
   }
-  const f = byId<HTMLInputElement>('wavePickerFilter');
-  const q = (f && f.value || '').toLowerCase();
-  const hits = waveParsed.vars.filter((v: { path: string; }) => !q || v.path.toLowerCase().includes(q));
-  if (!hits.length) {
-    list.innerHTML = '<div class="wave-picker-empty">No signal matches.</div>';
-    return;
-  }
-  const shown = hits.slice(0, WAVE_PICKER_LIMIT);
-  let html = '';
-  for (const v of shown) {
-    const on = waveSignals.includes(v.path);
-    html += `<div class="wave-picker-item${on ? ' on' : ''}" data-path="${escapeHtml(v.path)}">` +
-      `<span>${on ? '✓' : ' '}</span><span>${escapeHtml(v.path)}</span>` +
-      `<span class="wave-picker-w">${v.width > 1 ? '[' + (v.width - 1) + ':0]' : '1'}</span></div>`;
-  }
-  if (hits.length > shown.length) {
-    html += `<div class="wave-picker-empty">${hits.length - shown.length} more — narrow the filter.</div>`;
-  }
-  list.innerHTML = html;
+  waveView = { ...waveView, picker };
+  redraw('waveform');
 }
 
 export function initWavePicker() {
-  const f = byId<HTMLInputElement>('wavePickerFilter');
-  if (f) {
-    f.addEventListener('input', renderWavePicker);
-    f.addEventListener('keydown', e => { if (e.key === 'Escape') toggleWavePicker(); });
-  }
-  const list = byId('wavePickerList');
-  if (list) {
-    list.addEventListener('click', e => {
-      const item = targetEl(e)?.closest('.wave-picker-item');
-      if (item) waveToggleSignal(item.getAttribute('data-path') ?? '');
-    });
-  }
-  const names = byId('waveNames');
-  if (names) {
-    names.addEventListener('click', e => {
-      const btn = targetEl(e)?.closest('.wave-name-remove');
-      if (btn) waveRemoveSignal(btn.getAttribute('data-path') ?? '');
-    });
-  }
   // Clicking away closes it, the way any dropdown behaves - otherwise the
   // only way out is a button, and the nearest button is easy to miss.
   document.addEventListener('pointerdown', e => {
-    const el = byId('wavePicker');
-    if (!el || el.hidden) return;
+    if (!waveView.pickerOpen) return;
     if (targetEl(e)?.closest('#wavePicker') || targetEl(e)?.closest('#waveAddBtn')) return;
     toggleWavePicker();
   });
@@ -569,7 +570,7 @@ export function waveSetSpan(n: number, anchorCycle?: number | undefined) {
 export function waveActiveEndCycle() {
   const p = waveParsed;
   if (!p) return 0;
-  const recorded = Math.floor(p.endTime / waveTicksPerCycle(p));
+  const recorded = Math.max(0, Math.floor(waveCycleOfTime(p, p.endTime)));
   const t = hdlRec.trace;
   if (!t || !t.steps.length) return recorded;
   // +1 so the last instruction's own cycle is fully drawn.
@@ -584,8 +585,9 @@ export function waveClampStart() {
   const p = waveParsed;
   if (!p) return;
   const last = waveActiveEndCycle();
-  waveSpan = Math.max(2, Math.min(waveSpan, last + 1));
-  waveStart = Math.max(0, Math.min(waveStart, Math.max(0, last - waveSpan + 1)));
+  const first = waveFirstCycle(p);
+  waveSpan = Math.max(2, Math.min(waveSpan, last - first + 1));
+  waveStart = Math.max(first, Math.min(waveStart, Math.max(first, last - waveSpan + 1)));
 }
 
 export function waveZoom(factor: number) { waveSetSpan(waveSpan * factor); }
@@ -609,8 +611,8 @@ export function waveApplyDefaultSpan() {
 export function waveFit() {
   if (!waveParsed) return;
   waveSpanChosen = true;
-  waveSpan = Math.max(2, waveActiveEndCycle() + 1);
-  waveStart = 0;
+  waveStart = waveFirstCycle(waveParsed);
+  waveSpan = Math.max(2, waveActiveEndCycle() - waveStart + 1);
   updateWaveHeaderAndDraw();
 }
 
@@ -619,23 +621,21 @@ export function waveFit() {
 export function updateWaveHeaderAndDraw() {
   const p = waveParsed;
   if (!p) return;
-  const info = byId('waveInfo');
   const box = byId<HTMLInputElement>('waveCycleInput');
-  if (box && document.activeElement !== box) box.value = String(hdlCurrentCycle());
-  if (info) {
-    const last = waveActiveEndCycle();
-    const cyc = hdlCurrentCycle();
-    const first = waveFirstCycle(p);
-    // Once the PC stops, the hardware keeps counting cycles while the
-    // waveform stops; saying only "cycle 200 ... of 7" would look wrong.
-    const notes: string[] = [];
-    if (cyc > last) notes.push(`PC last advanced at cycle ${last - 1}`);
-    if (cyc < first) notes.push(`the waveform starts at cycle ${first}`);
-    if (waveDropped) {
-      notes.push(`${waveDropped} chosen signal${waveDropped > 1 ? 's' : ''} not in this run`);
-    }
-    info.textContent = notes.join(' · ');
+  if (box && (hdlIsActive() || document.activeElement !== box)) box.value = String(hdlCurrentCycle());
+  const last = waveActiveEndCycle();
+  const cyc = hdlCurrentCycle();
+  const first = waveFirstCycle(p);
+  // Once the PC stops, the hardware keeps counting cycles while the
+  // waveform stops; saying only "cycle 200 ... of 7" would look wrong.
+  const notes: string[] = [];
+  if (cyc > last) notes.push(hdlIsActive() ? `waveform through cycle ${last}` : `PC last advanced at cycle ${last - 1}`);
+  if (cyc < first) notes.push(`the waveform starts at cycle ${first}`);
+  if (waveDropped) {
+    notes.push(`${waveDropped} chosen signal${waveDropped > 1 ? 's' : ''} not in this run`);
   }
+  waveView = { ...waveView, info: notes.join(' · ') };
+  redraw('waveform');
   drawWaveNames(p);
   drawWaveforms();
 }
@@ -644,12 +644,13 @@ export function updateWaveHeaderAndDraw() {
 export function waveFirstCycle(p: ParsedVcd) {
   let t = Infinity;
   for (const c of p.changes.values()) if (c.times.length && c.times[0] < t) t = c.times[0];
-  return Number.isFinite(t) ? Math.floor(t / waveTicksPerCycle(p)) : 0;
+  return Number.isFinite(t) ? Math.max(0, Math.floor(waveCycleOfTime(p, t))) : 0;
 }
 
 // A cycle typed into the header goes there as a click on the waveform
 // would, and puts it in the middle of the view.
 export function waveGotoCycle(text: string) {
+  if (hdlIsActive()) { updateWaveHeaderAndDraw(); return false; }
   const c = parseInt(String(text).replace(/[\s,_]/g, ''), 10);
   if (!waveParsed || !Number.isFinite(c)) { updateWaveHeaderAndDraw(); return false; }
   const end = Math.max(waveActiveEndCycle(), hdlRec.trace ? hdlRec.trace.budget : 0);
@@ -672,6 +673,7 @@ export function waveCycleAtX(clientX: number) {
 // instruction that had started by then, which is the one the waveform is
 // showing there.
 export function waveSeekToCycle(cycle: number) {
+  if (hdlIsActive()) return;
   const t = hdlRec.trace;
   if (!t || !t.steps.length) return;
   let idx = 0;
@@ -681,66 +683,63 @@ export function waveSeekToCycle(cycle: number) {
   hdlSeek(idx);
 }
 
-export function initWaveCanvas() {
-  const box = byId<HTMLInputElement>('waveCycleInput');
-  if (box) {
-    box.addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); waveGotoCycle(box.value); box.blur(); }
-      else if (e.key === 'Escape') box.blur();
-    });
-    box.addEventListener('blur', () => { if (waveParsed) updateWaveHeaderAndDraw(); });
+// The Cycle box: Enter goes there, Escape leaves it, and leaving it puts
+// back the cycle the simulation is at.
+export function onWaveCycleKey(e: KeyboardEvent) {
+  const box = e.currentTarget as HTMLInputElement;
+  if (e.key === 'Enter') { e.preventDefault(); waveGotoCycle(box.value); box.blur(); }
+  else if (e.key === 'Escape') box.blur();
+}
+export function onWaveCycleBlur() {
+  if (waveParsed) updateWaveHeaderAndDraw();
+}
+
+// A plain wheel is left alone so it scrolls the signal list, which is
+// what a wheel does everywhere else on the page. Zoom takes the usual
+// modifier instead (ctrl, or the trackpad pinch that reports as ctrl).
+export function onWaveWheel(e: WheelEvent) {
+  if (!waveParsed) return;
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    waveSetSpan(waveSpan * (e.deltaY > 0 ? 1.2 : 1 / 1.2), waveCycleAtX(e.clientX));
+  } else if (e.shiftKey) {
+    e.preventDefault();
+    const step = Math.max(1, Math.round(waveSpan * 0.15));
+    waveStart += (e.deltaY > 0 || e.deltaX > 0) ? step : -step;
+    waveClampStart();
+    updateWaveHeaderAndDraw();
   }
-  const canvas = byId<HTMLCanvasElement>('waveCanvas');
-  if (!canvas) return;
+}
 
-  // A plain wheel is left alone so it scrolls the signal list, which is
-  // what a wheel does everywhere else on the page. Zoom takes the usual
-  // modifier instead (ctrl, or the trackpad pinch that reports as ctrl).
-  canvas.addEventListener('wheel', e => {
-    if (!waveParsed) return;
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      waveSetSpan(waveSpan * (e.deltaY > 0 ? 1.2 : 1 / 1.2), waveCycleAtX(e.clientX));
-    } else if (e.shiftKey) {
-      e.preventDefault();
-      const step = Math.max(1, Math.round(waveSpan * 0.15));
-      waveStart += (e.deltaY > 0 || e.deltaX > 0) ? step : -step;
-      waveClampStart();
-      updateWaveHeaderAndDraw();
-    }
-  }, { passive: false });
-
-  let downX = 0, startAtDown = 0, dragging = false, moved = false;
-  canvas.addEventListener('pointerdown', e => {
-    if (!waveParsed) return;
-    dragging = true; moved = false;
-    downX = e.clientX;
-    startAtDown = waveStart;
-    canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
-  });
-  canvas.addEventListener('pointermove', e => {
-    if (!dragging) return;
-    const dx = e.clientX - downX;
-    if (Math.abs(dx) > 3) {
-      moved = true;
-      canvas.classList.add('wave-panning');
-      const r = canvas.getBoundingClientRect();
-      waveStart = Math.round(startAtDown - (dx / Math.max(1, r.width)) * waveSpan);
-      waveClampStart();
-      updateWaveHeaderAndDraw();
-    }
-  });
-  const end = (e: PointerEvent) => {
-    if (!dragging) return;
-    dragging = false;
-    canvas.classList.remove('wave-panning');
-    canvas.releasePointerCapture && canvas.hasPointerCapture &&
-      canvas.hasPointerCapture(e.pointerId) && canvas.releasePointerCapture(e.pointerId);
-    // A drag pans; only a press that stayed put is a seek.
-    if (!moved) waveSeekToCycle(Math.floor(waveCycleAtX(e.clientX)));
-  };
-  canvas.addEventListener('pointerup', end);
-  canvas.addEventListener('pointercancel', () => { dragging = false; canvas.classList.remove('wave-panning'); });
+// A drag on the waves pans them; a press that stays put seeks there.
+let wavePan0: { x: number; start: number; moved: boolean } | null = null;
+export let wavePanning = false;
+export function onWaveDown(e: PointerEvent) {
+  if (!waveParsed) return;
+  wavePan0 = { x: e.clientX, start: waveStart, moved: false };
+  (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+}
+export function onWaveMove(e: PointerEvent) {
+  if (!wavePan0) return;
+  const dx = e.clientX - wavePan0.x;
+  if (Math.abs(dx) > 3) {
+    wavePan0.moved = true;
+    if (!wavePanning) { wavePanning = true; redraw('waveform'); }
+    const r = (e.currentTarget as Element).getBoundingClientRect();
+    waveStart = Math.round(wavePan0.start - (dx / Math.max(1, r.width)) * waveSpan);
+    waveClampStart();
+    updateWaveHeaderAndDraw();
+  }
+}
+export function onWaveUp(e: PointerEvent) {
+  if (!wavePan0) return;
+  const moved = wavePan0.moved;
+  onWaveCancel();
+  if (!moved) waveSeekToCycle(Math.floor(waveCycleAtX(e.clientX)));
+}
+export function onWaveCancel() {
+  wavePan0 = null;
+  if (wavePanning) { wavePanning = false; redraw('waveform'); }
 }
 
 export function waveShortLabel(path: string) {
@@ -754,31 +753,38 @@ export function waveShortLabel(path: string) {
 }
 
 export function drawWaveNames(p: ParsedVcd) {
-  const host = byId('waveNames');
-  if (!host) return;
-  let html = '<div class="wave-names-axis">cycle</div>';
-  for (const path of waveSignals) {
+  waveView = { ...waveView, names: waveSignals.map(path => {
     const v = p.byPath.get(path);
-    const label = waveShortLabel(path);
     const bits = v && v.width > 1 ? `[${v.width - 1}:0]` : '';
-    html += `<div class="wave-name" title="${escapeHtml(path)}">` +
-      `<span>${escapeHtml(label)}${bits ? ' ' + bits : ''}</span>` +
-      `<button class="wave-name-remove" type="button" data-path="${escapeHtml(path)}" ` +
-      `title="Remove this signal">✕</button></div>`;
+    return { path, label: waveShortLabel(path) + (bits ? ' ' + bits : '') };
+  }) };
+  redraw('waveform');
+}
+
+// The smallest of 1, 2, 5, 10, 20, 50, ... that is at least n.
+export function waveNiceStep(n: number) {
+  let step = 1;
+  for (;;) {
+    for (const m of [1, 2, 5]) if (step * m >= n) return step * m;
+    step *= 10;
   }
-  host.innerHTML = html;
 }
 
 export function drawWaveforms() {
+  afterViewFlush('waveform-canvas', drawWaveformsNow);
+}
+
+function drawWaveformsNow() {
   const canvas = byId<HTMLCanvasElement>('waveCanvas');
   const p = waveParsed;
-  if (!canvas || !p || !document.body.classList.contains('wave-open')) return;
+  if (!canvas || !p || !(pageMode.waveOpen || waveInPanel())) return;
   // The rows define the height; the body scrolls if the strip is shorter.
   // Set before measuring, so the first draw is already the right size.
   const needed = WAVE_AXIS_H + waveSignals.length * WAVE_ROW_H;
   canvas.style.height = needed + 'px';
   const rect = canvas.getBoundingClientRect();
-  const w = Math.max(1, Math.floor(rect.width));
+  if (rect.width < 1) return;
+  const w = Math.floor(rect.width);
   const h = Math.max(1, needed);
   const dpr = window.devicePixelRatio || 1;
   if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
@@ -792,7 +798,6 @@ export function drawWaveforms() {
   ctx.fillStyle = '#1e1e2e';
   ctx.fillRect(0, 0, w, h);
 
-  const tpc = waveTicksPerCycle(p);
   const pxPerCycle = w / waveSpan;
   const xOf = (cycle: number) => (cycle - waveStart) * pxPerCycle;
   const activeEnd = waveActiveEndCycle();
@@ -801,8 +806,10 @@ export function drawWaveforms() {
   // ---- cycle grid and axis ----
   ctx.font = '10px Consolas, "Courier New", monospace';
   ctx.textBaseline = 'middle';
-  // A label every cycle is unreadable below ~28px per cycle.
-  const labelEvery = Math.max(1, Math.ceil(28 / pxPerCycle));
+  // Labels step by 1, 2 or 5 times a power of ten, as widely as the
+  // longest number in view needs, so they never run into each other.
+  const labelW = ctx.measureText(String(Math.ceil(waveStart + waveSpan))).width + 10;
+  const labelEvery = waveNiceStep(labelW / pxPerCycle);
   // Minor lines closer than a few pixels are noise, and over a long
   // recording there would be one per cycle; step by the label spacing.
   const gridStep = pxPerCycle >= 4 ? 1 : labelEvery;
@@ -847,8 +854,8 @@ export function drawWaveforms() {
 
     // Walk the transitions that fall in view, plus the one before it so
     // the trace starts at the value actually held at the left edge.
-    const tStart = waveStart * tpc;
-    const tEnd = Math.min(waveStart + waveSpan, activeEnd) * tpc;
+    const tStart = waveTimeOfCycle(p, waveStart);
+    const tEnd = waveTimeOfCycle(p, Math.min(waveStart + waveSpan, activeEnd));
     let k = waveChangeIndexAt(c, tStart);
     if (k < 0) k = 0;
 
@@ -895,10 +902,10 @@ export function drawWaveforms() {
       }
     };
 
-    prevX = Math.max(0, xOf(c.times[k] / tpc));
+    prevX = Math.max(0, xOf(waveCycleOfTime(p, c.times[k])));
     if (c.times[k] <= tStart) prevX = 0;
     for (let j = k + 1; j < c.times.length && c.times[j] <= tEnd; j++) {
-      const x = xOf(c.times[j] / tpc);
+      const x = xOf(waveCycleOfTime(p, c.times[j]));
       drawSeg(prevX, x, prevVal);
       if (single) {
         // The vertical edge between levels.
@@ -916,6 +923,28 @@ export function drawWaveforms() {
     }
     drawSeg(prevX, Math.min(w, deadX), prevVal);
   });
+
+  // Before the waveform's start (a long run keeps only its last stretch),
+  // say so, as past the last instruction below, rather than leave the rows
+  // empty.
+  const firstX = xOf(waveFirstCycle(p));
+  if (firstX > 0) {
+    const x1 = Math.min(w, firstX);
+    ctx.fillStyle = 'rgba(17, 17, 27, 0.72)';
+    ctx.fillRect(0, WAVE_AXIS_H, x1, h - WAVE_AXIS_H);
+    if (x1 < w) {
+      ctx.strokeStyle = '#585b70';
+      ctx.beginPath();
+      ctx.moveTo(x1 - 0.5, WAVE_AXIS_H);
+      ctx.lineTo(x1 - 0.5, h);
+      ctx.stroke();
+    }
+    const say = 'not recorded before cycle ' + waveFirstCycle(p);
+    if (ctx.measureText(say).width + 16 < x1) {
+      ctx.fillStyle = '#6c7086';
+      ctx.fillText(say, 8, WAVE_AXIS_H + 12);
+    }
+  }
 
   // Past the last instruction, mask off what is only the halted PC
   // spinning, and say so once rather than leaving a blank stretch that
@@ -938,10 +967,12 @@ export function drawWaveforms() {
   // ---- the cursor: where the simulator is stopped ----
   // Pinned to the active region: once the program halts the run keeps
   // counting cycles, and a cursor floating inside the masked area would
-  // point at nothing.
-  const cursor = Math.min(hdlCurrentCycle(), activeEnd);
+  // point at nothing. It sits mid-cycle, at the falling edge, where the
+  // instruction's signals have settled, rather than on the edge where
+  // they change.
+  const cursor = hdlIsActive() ? hdlCurrentCycle() + 0.5 : Math.min(hdlCurrentCycle() + 0.5, activeEnd);
   const cx = Math.round(xOf(cursor)) + 0.5;
-  if (cx >= 0 && cx <= w) {
+  if (cursor >= waveFirstCycle(p) && cursor <= activeEnd && cx >= 0 && cx <= w) {
     ctx.strokeStyle = '#f9e2af';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -972,32 +1003,41 @@ export function hdlDownloadTestbench() {
 // Cycles per Run is remembered for Verilator, Icarus, and Icarus with
 // post-synthesis simulation.
 export function hdlCyclesKey() { return hdlConfig.simulator === 'icarus' && hdlConfig.synthEnabled ? 'synth' : hdlConfig.simulator; }
-export function hdlShowCycles() {
+export function hdlPickCycleBudget() {
   hdlConfig.cycleBudget = hdlCyclesFor[hdlCyclesKey()];
-  const cyc = byId<HTMLInputElement>('hdlCycles');
-  if (cyc) {
-    cyc.max = String(hdlConfig.simulator === 'verilator' ? HDL_VL_MAX_RUN : HDL_MAX_CYCLES);
-    cyc.value = String(hdlConfig.cycleBudget);
-  }
+  redraw('settings');
 }
+export function hdlMaxCycles() { return hdlConfig.simulator === 'verilator' ? HDL_VL_MAX_RUN : HDL_MAX_CYCLES; }
 export function setHdlCycles(v: string) {
   const n = parseInt(v, 10);
   if (!Number.isFinite(n) || n <= 0) return;
-  hdlConfig.cycleBudget = Math.min(n, hdlConfig.simulator === 'verilator' ? HDL_VL_MAX_RUN : HDL_MAX_CYCLES);
+  const next = Math.min(n, hdlMaxCycles());
+  if (next === hdlConfig.cycleBudget) return;
+  hdlConfig.cycleBudget = next;
   hdlCyclesFor[hdlCyclesKey()] = hdlConfig.cycleBudget;
-  // Keep the field honest when the budget is set from anywhere else,
-  // including the automatic extension when stepping off the end.
-  const el = byId<HTMLInputElement>('hdlCycles');
-  if (el && parseInt(el.value, 10) !== hdlConfig.cycleBudget) el.value = String(hdlConfig.cycleBudget);
+  hdlSettingChanged();
+}
+
+let applyingDetail = false;
+function hdlSettingChanged() {
+  if (!applyingDetail) viewEffects.resetSimulation();
+  redraw('settings');
 }
 export function setHdlDumpVcd(on: boolean) {
+  if (hdlConfig.dumpVcd === !!on) return;
   hdlConfig.dumpVcd = !!on;
-  updateWaveView();
-  hdlRefreshDetail();
+  hdlSettingChanged();
 }
-export function setHdlWaveTop(on: boolean) { hdlConfig.waveTop = !!on;   hdlRefreshDetail();
+export function setHdlWaveTop(on: boolean) {
+  if (hdlConfig.waveTop === !!on) return;
+  hdlConfig.waveTop = !!on;
+  hdlSettingChanged();
 }
-export function setHdlLiveWave(v: string) { hdlConfig.liveWave = v === 'live' ? 'live' : 'pause';   hdlRefreshDetail();
+export function setHdlLiveWave(v: string) {
+  const next = v === 'live' ? 'live' : 'pause';
+  if (next === hdlConfig.liveWave) return;
+  hdlConfig.liveWave = next;
+  hdlSettingChanged();
 }
 // ---- Detail presets -------------------------------------------------
 // Each sets the options that cost run time. They stay visible and can be
@@ -1022,32 +1062,9 @@ export function hdlDetailMatch() {
   }
   return 'custom';
 }
-// Puts every control in step with the settings, which a preset or Reset
-// Defaults changes without touching the controls.
-export function hdlRefreshDetail() {
-  const check = (id: string, v: boolean) => { const el = byId<HTMLInputElement>(id); if (el && el.checked !== v) el.checked = v; };
-  const choose = (id: string, v: string) => { const el = byId<HTMLSelectElement>(id); if (el && el.value !== v) el.value = v; };
-  check('hdlTrace', hdlConfig.traceEnabled);
-  check('hdlVcd', hdlConfig.dumpVcd);
-  choose('hdlWaveTop', hdlConfig.waveTop ? 'top' : 'all');
-  choose('hdlLiveWave', hdlConfig.liveWave);
-  check('hdlCompare', hdlConfig.compareEnabled);
-  check('hdlSynth', hdlConfig.synthEnabled);
-  const scope = byId('hdlWaveScopeRow');
-  if (scope) scope.style.display = hdlConfig.dumpVcd ? 'flex' : 'none';
-  const lw = byId('hdlLiveWaveRow');
-  if (lw) lw.style.display = hdlConfig.dumpVcd && hdlConfig.simulator === 'verilator' ? 'flex' : 'none';
-  const sel = byId<HTMLSelectElement>('hdlDetail');
-  if (sel) {
-    const m = hdlDetailMatch();
-    const custom = sel.querySelector<HTMLOptionElement>('option[value="custom"]');
-    if (custom) custom.hidden = m !== 'custom';
-    sel.value = m;
-  }
-}
 export function setHdlDetail(name: string, quiet: boolean) {
   const p = HDL_DETAIL[name];
-  if (!p) { hdlRefreshDetail(); return; }
+  if (!p) { redraw('settings'); return; }
   const now = hdlDetailNow();
   const said: string[] = [];
   if (now.vcd !== p.vcd) said.push('waveform ' + (p.vcd ? 'on' : 'off'));
@@ -1056,16 +1073,19 @@ export function setHdlDetail(name: string, quiet: boolean) {
   if (now.trace !== p.trace) said.push('architectural trace ' + (p.trace ? 'on' : 'off (Step, Back, breakpoints and registers need it)'));
   if (now.compare !== p.compare) said.push('cross-check ' + (p.compare ? 'on' : 'off'));
   if (now.synth !== p.synth) said.push('post-synthesis simulation ' + (p.synth ? 'on' : 'off'));
-  if (now.trace !== p.trace) setHdlTrace(p.trace);
-  setHdlDumpVcd(p.vcd);
-  setHdlWaveTop(p.top);
-  setHdlLiveWave(p.live);
-  setHdlCompare(p.compare);
-  if (now.synth !== p.synth) setHdlSynth(p.synth);
-  hdlRefreshDetail();
+  applyingDetail = true;
+  try {
+    if (now.trace !== p.trace) setHdlTrace(p.trace);
+    setHdlDumpVcd(p.vcd);
+    setHdlWaveTop(p.top);
+    setHdlLiveWave(p.live);
+    setHdlCompare(p.compare);
+    if (now.synth !== p.synth) setHdlSynth(p.synth);
+  } finally { applyingDetail = false; }
+  if ((Object.keys(now) as (keyof HdlDetail)[]).some(k => now[k] !== p[k])) viewEffects.resetSimulation();
+  redraw('settings');
   if (!quiet && said.length) hdlLog('Detail: ' + name[0].toUpperCase() + name.slice(1) + ' - ' + said.join(', ') + '.', 'sys');
 }
-
 
 // Which simulator builds and runs the design. Verilator needs the desktop
 // app; the page shows the same choice in a browser, disabled, so that the
@@ -1073,18 +1093,15 @@ export function setHdlDetail(name: string, quiet: boolean) {
 export const hdlVerilatorAvail = !!(window.rvNative && window.rvNative.verilator);
 export const HDL_SIMULATOR_KEY = 'rvsim.hdlSimulator';
 
+export const HDL_SIMULATOR_TITLE = hdlVerilatorAvail
+  ? 'Icarus Verilog simulates four-state logic (x and z) and starts at once. Verilator first compiles ' +
+    'your design to C++, which takes several seconds each time the sources change, and then runs ' +
+    '20 to 100 times faster; it is two-state, so what Icarus shows as x is 0. Post-synthesis ' +
+    'simulation needs Icarus.'
+  : window.rvNative ? 'This build of the desktop app has no Verilator.'
+  : 'Verilator is available only in the desktop app.';
+
 export function hdlInitSimulator() {
-  const sel = byId<HTMLSelectElement>('hdlSimulator');
-  const row = byId('hdlSimulatorRow');
-  if (!sel || !row) return;
-  sel.disabled = !hdlVerilatorAvail;
-  row.title = hdlVerilatorAvail
-    ? 'Icarus Verilog simulates four-state logic (x and z) and starts at once. Verilator first compiles ' +
-      'your design to C++, which takes several seconds each time the sources change, and then runs ' +
-      '20 to 100 times faster; it is two-state, so what Icarus shows as x is 0. Post-synthesis ' +
-      'simulation needs Icarus.'
-    : window.rvNative ? 'This build of the desktop app has no Verilator.'
-    : 'Verilator is available only in the desktop app.';
   let saved: string | null = null;
   try { saved = localStorage.getItem(HDL_SIMULATOR_KEY); } catch (e) { /* private mode */ }
   setHdlSimulator(saved === 'verilator' ? 'verilator' : 'icarus', true);
@@ -1094,79 +1111,60 @@ export function setHdlSimulator(v: string, restoring = false) {
   if (v !== 'verilator' || !hdlVerilatorAvail) v = 'icarus';
   const changed = v !== hdlConfig.simulator;
   hdlConfig.simulator = v as typeof hdlConfig.simulator;
-  hdlShowCycles();
-  hdlRefreshDetail();
-  const sel = byId<HTMLSelectElement>('hdlSimulator');
-  if (sel) sel.value = v;
+  hdlPickCycleBudget();
   if (!restoring) { try { localStorage.setItem(HDL_SIMULATOR_KEY, v); } catch (e) { /* private mode */ } }
-  const synth = byId('hdlSynthCard');
-  if (synth) synth.style.display = v === 'verilator' ? 'none' : '';
-  if (v === 'verilator' && hdlConfig.synthEnabled) {
-    setHdlSynth(false);
-    const cb = byId<HTMLInputElement>('hdlSynth');
-    if (cb) cb.checked = false;
+  if (v === 'verilator' && hdlConfig.synthEnabled) setHdlSynth(false);
+  if (changed) {
+    if (restoring) hdlDiscardTrace();
+    else hdlSettingChanged();
   }
-  if (changed) hdlDiscardTrace();
 }
 
 export function hdlSimulatorName() {
   return hdlConfig.simulator === 'verilator' ? 'Verilator' : hdlNative ? 'Icarus Verilog' : 'Icarus/WASM';
 }
 export function setHdlTrace(on: boolean) {
+  if (hdlConfig.traceEnabled === !!on) return;
   hdlConfig.traceEnabled = !!on;
-  hdlDiscardTrace();
-  updateToolbarButtonStates();
-  hdlRefreshDetail();
+  hdlSettingChanged();
 }
-export function setHdlCompare(on: boolean) { hdlConfig.compareEnabled = !!on;   hdlRefreshDetail();
+export function setHdlCompare(on: boolean) {
+  if (hdlConfig.compareEnabled === !!on) return;
+  hdlConfig.compareEnabled = !!on;
+  hdlSettingChanged();
 }
-// Ticking this is what triggers the one-off Yosys download. If a run has
-// already been recorded, synthesise and check it now instead of waiting
-// for the next Run.
+// Fetch Yosys on selection; the next Run checks a fresh simulation.
 export function setHdlSynth(on: boolean) {
   const was = hdlConfig.synthEnabled;
+  if (was === !!on) return;
   hdlConfig.synthEnabled = !!on;
-  hdlShowCycles();
-  updateToolbarButtonStates();
-  hdlRefreshDetail();
-  if (!hdlConfig.synthEnabled || was) return;
-  if (!hdlRec.trace || !hdlBuild.lastRtlOut) {
+  hdlPickCycleBudget();
+  hdlSettingChanged();
+  if (hdlConfig.synthEnabled) {
     loadYosysEngine().catch((e: unknown) => {
       hdlLog(errorMessage(e), 'err');
       hdlStatus('the synthesiser failed to load', 'err');
     });
-    return;
   }
-  hdlWithBusy(async () => {
-    try {
-      const wrapper = hdlFindWrapper();
-      if (!wrapper) throw new Error('No Wrapper among the sources.');
-      loadProgram(program.machineCode);
-      const mem = hdlMemFiles(wrapper.src);
-      await hdlPostSynthCheck(hdlBuild.lastRtlOut, hdlRecording().budget,
-                              hdlConfig.traceEnabled ? 2 : 1, mem.files);
-      hdlSeek(hdlRec.idx);
-    } catch (e) {
-      hdlLog(errorMessage(e), 'err');
-      setStatus('Post-synthesis check failed - see the console', 'error');
-    }
-    return null;
-  });
 }
 // The register path is compiled into the testbench as a hierarchical
 // reference, so changing it invalidates the cached binary.
-export function setHdlRegPath() { hdlBuild.vvpCache = null; hdlDiscardTrace(); }
+export function setHdlRegPath(v: string) {
+  if (hdlConfig.regPath === v) return;
+  hdlConfig.regPath = v;
+  hdlBuild.vvpCache = null;
+  hdlSettingChanged();
+}
 
+// The standard is part of what identifies a compiled design, so the next
+// run compiles again by itself.
+export function setHdlGeneration(v: string) {
+  if (hdlConfig.generation === v) return;
+  hdlConfig.generation = v;
+  hdlSettingChanged();
+}
+
+// Settings shows the register file detection found in the sources.
 export function hdlRefreshRegPathHint() {
-  const el = byId<HTMLInputElement>('hdlRegPath');
-  if (!el) return;
-  const found = hdlDiscoverRegBank();
-  el.placeholder = found || 'e.g. dut.RV1.RegFile1.RegBank';
-  const hint = byId('hdlRegPathHint');
-  if (hint) {
-    hint.textContent = found
-      ? 'detected automatically: ' + found
-      : (hdlSources.files.length ? 'no 32-entry register array found - name the path to see registers'
-                         : 'load your sources to detect the register file');
-  }
+  setSettingsRegFound(hdlDiscoverRegBank());
 }

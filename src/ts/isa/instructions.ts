@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // The RV32GC instruction table, the pseudo-instruction expansions and the
 // register names.
 
@@ -63,7 +66,7 @@ export const INSTRUCTIONS: Record<string, InstrDef> = {
   'ecall': { type: 'I', opcode: 0b1110011, funct3: 0b000, isSpecial: true, imm12: 0 },
   'ebreak': { type: 'I', opcode: 0b1110011, funct3: 0b000, isSpecial: true, imm12: 1 },
 
-  // RV64I additions (we keep them for compatibility but they work as RV32I)
+  // Word-width arithmetic forms, evaluated with the simulator's 32-bit registers.
   'addiw': { type: 'I', opcode: 0b0011011, funct3: 0b000 },
   'slliw': { type: 'I', opcode: 0b0011011, funct3: 0b001, funct7: 0b0000000 },
   'srliw': { type: 'I', opcode: 0b0011011, funct3: 0b101, funct7: 0b0000000 },

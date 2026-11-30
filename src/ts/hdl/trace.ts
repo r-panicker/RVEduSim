@@ -1,19 +1,22 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+import { hdlHost } from './host';
 // HDL mode: parsing the testbench's output into a trace, and the runs
 // that build or extend it.
 
+import { RT_FOLLOW_HZ, cpuHz } from '../machine/clock';
+import { loadProgram } from '../machine/reset';
+import { clock, layout, program } from '../machine/state';
 import { HDL_CK_EVERY, HDL_CK_VERIFY, HDL_VL_CK_EVERY, hdlCheckFrom, hdlCkAdd, hdlJoinCheck, hdlJoinSplit, hdlRecordList, hdlShiftVcd, hdlTimelineDiff, hdlVcdDoc, hdlVcdJoin, hdlVlCkFailed, hdlVlCkMerge, hdlVlCkPick, type HdlCheckpoint, type HdlWave } from './checkpoints';
 import { hdlEnsureCompiled, hdlRxFile, hdlStimFile } from './compile';
 import { HDL_VCD_WINDOW, hdlLog, hdlRunModel, hdlSimulate, hdlStatus, loadHdlEngine, type HdlToolFiles, type HdlVlCheckpoints } from './engine';
 import { hdlMemFiles, hdlRequiredDepths, hdlSyncReferenceWrapperDepths } from './memory-images';
 import { hdlCutTrace, hdlTrimTrace } from './seek';
-import { hdlBuild, hdlCheckpoints, hdlConfig, hdlRec, type HdlStep, type HdlTrace, type HdlMemImages } from './state';
+import { hdlBuild, hdlCheckpoints, hdlConfig, hdlRec, type HdlMemImages, type HdlStep, type HdlTrace } from './state';
 import { hdlPostSynthCheck } from './synthesis';
-import { hdlFindWrapper, hdlHash, hdlHex32 } from './verilog';
-import { RT_FOLLOW_HZ, cpuHz } from '../machine/clock';
-import { loadProgram } from '../machine/reset';
-import { clock, layout, program } from '../machine/state';
-import { setStatus } from '../ui/editor';
-import { refreshDownloadMenu } from '../ui/execution';
+import { hdlFindWrapper, hdlHash, hdlHex32, hdlWrappers } from './verilog';
+
 import { errorMessage } from '../errors';
 
 // ================================================================
@@ -162,6 +165,11 @@ export async function hdlRunVvp(budget: number, traceLvl: number, memFiles: Reco
 export async function hdlPrepareRun(opts: BuildTraceOptions = {}) {
   const wrapper = hdlFindWrapper();
   if (!wrapper) throw new Error('No `module Wrapper` found among the loaded sources.');
+  const wrappers = hdlWrappers();
+  if (wrappers.length > 1) {
+    throw new Error(wrappers.length + ' of the loaded files declare `module Wrapper` (' + wrappers.map(w => w.name).join(', ') +
+      '). The testbench instantiates one, so remove the others (×) or take them out of the folder.');
+  }
   if (!program.machineCode || !program.machineCode.length)
     throw new Error('Assemble a program first - the Wrapper loads it via $readmemh.');
 
@@ -205,7 +213,7 @@ export async function hdlPrepareRun(opts: BuildTraceOptions = {}) {
     hdlLog('This program does not fit the Wrapper you loaded, so it was not run. ' +
       tooBig.join('. ') + '. Raise them in your Wrapper to at least ' + need.irom +
       ' and ' + need.dmem + ' (each +1 doubles that memory) and load it again.', 'err');
-    setStatus('Program does not fit this Wrapper — raise its depth bits, see the console', 'error');
+    hdlHost.setStatus('Program does not fit this Wrapper — raise its depth bits, see the console', 'error');
     return null;
   }
 
@@ -232,7 +240,7 @@ export interface BuildTraceOptions { fresh?: boolean; chunk?: boolean; quiet?: b
 export async function hdlBuildTrace(budget: number, opts: BuildTraceOptions = {}) {
   const epoch = hdlRec.epoch;
   const prep = await hdlPrepareRun(opts);
-  if (!prep) return null;
+  if (!prep || epoch !== hdlRec.epoch) return null;
   const { mem, compiled } = prep;
   const vl = hdlConfig.simulator === 'verilator';
 
@@ -338,14 +346,14 @@ export async function hdlBuildTrace(budget: number, opts: BuildTraceOptions = {}
   hdlRec.trace = t;
   if (vl) hdlTrimTrace(t);
   hdlBuild.lastVcd = vl ? vcd : hdlVcdDoc(vcd);
-  refreshDownloadMenu();
+  hdlHost.refreshDownloadMenu();
 
   if (hdlConfig.synthEnabled && !opts.quiet && hdlBuild.lastRtlOut) {
     try {
       await hdlPostSynthCheck(out, budget, lvl, mem.files);
     } catch (e) {
       hdlLog(errorMessage(e), 'err');
-      setStatus('Post-synthesis check failed - see the console', 'error');
+      hdlHost.setStatus('Post-synthesis check failed - see the console', 'error');
     }
   }
 

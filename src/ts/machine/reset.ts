@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // Resetting the machine and loading an assembled program into memory.
 
 import { fpBits } from './fpregs';
@@ -18,8 +21,9 @@ export function initializeState() {
   cpu.instructionCount = 0;
   host.resetPipeline();
   run.currentLine = -1;
-  memory.heapPointer = (typeof layout.dataBase !== 'undefined' ? layout.dataBase : 0x20000) + 0x4000;
-  // Note: In RISC-V hardware, integer registers (including sp / x2) are initialized to 0 on reset
+  memory.heapPointer = ((layout.dataBase)) + 0x4000;
+  // The functional model resets integer registers to zero; hardware reset
+  // values other than x0 depend on the processor implementation.
   oled.col = 0;
   oled.row = 0;
   oled.ctrl = 0;
@@ -29,7 +33,6 @@ export function initializeState() {
   oledResetPages();
   host.oledChanged();
 }
-
 
 export function buildPcToLineMap(mc: MachineLine[]) {
   program.pcToLine = new Map();

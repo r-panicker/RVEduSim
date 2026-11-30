@@ -1,33 +1,13 @@
-// Serves examples/ from local disk - the programs, examples/index.txt that
-// lists them (see EXAMPLE_MENU in src/ts/ui/examples-language.ts), and examples/hdl/
-// for the prebuilt processor - so the page's own fetch() calls work under
-// jsdom, which has no fetch of its own.
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+// Serves examples/index.txt, program sources and the public prebuilt core
+// from disk so application fetches work in jsdom. Install in beforeParse,
+// before application startup can request the menu or a source file.
 //
-// This is the runtime counterpart of the offline godbolt_cache: without it,
-// every example but `dip_led` / `dip_led_c` fails to load under test, the
-// same way it fails when the page is opened via file:// instead of http://.
-//
-// MUST be installed inside beforeParse, not after `new JSDOM()` returns:
-//
-//   const dom = new JSDOM(html, {
-//     runScripts: 'dangerously',
-//     beforeParse(window) {
-//       ...
-//       installExamplesFetch(window);   // last statement in beforeParse
-//     }
-//   });
-//
-// The page's own top-level script calls fetch('examples/index.txt')
-// immediately as it loads - which, with runScripts: 'dangerously', happens
-// synchronously while `new JSDOM()` is still running, before any code after
-// it (including `const win = dom.window; installExamplesFetch(win);`) gets
-// to run. Installed too late, that first fetch throws, EXAMPLE_MENU and
-// EXAMPLE_FILENAMES stay on their two-entry fallback, and every
-// win.loadExample() call for anything but the two baked examples 404s.
-//
-// Safe to install alongside installGodboltCache()/a Godbolt fetch: only
-// `examples/...` requests are intercepted here, anything else falls through
-// to whatever fetch (if any) was already on the window, or fails closed.
+// Install other fetch stand-ins first: unhandled requests fall through to
+// the existing fetch, or fail if none is available. The compiler response
+// cache is installed separately by godbolt_cache.js.
 
 const fs = require('fs');
 const path = require('path');

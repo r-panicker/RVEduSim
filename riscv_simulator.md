@@ -10,10 +10,10 @@ A RISC-V simulator that runs in the browser with nothing to install, or as a
 [desktop app](#6-the-desktop-app) with faster Verilog simulation.
 
 - **Assembly or C.** RV32I(M) assembly is assembled in the browser. C is compiled with
-  GCC or Clang through Compiler Explorer.
+  GCC or Clang through Godbolt Compiler Explorer.
 - **Two simulation engines.** Programs run either on a fast functional model written in
   JavaScript, or on your own Verilog processor, simulated with Icarus Verilog. Breakpoints,
-  stepping and the simulated board behave the same with both.
+  stepping and the simulated peripherals behave the same with both.
 - **Microarchitecture models** (JavaScript engine): single-cycle, multi-cycle with
   user-configurable cycle counts for each instruction type, and a 5-stage pipeline. The
   single-cycle and pipelined models have an animated datapath diagram, and the pipeline also
@@ -31,13 +31,20 @@ A RISC-V simulator that runs in the browser with nothing to install, or as a
   point at which they disagree.
 - **Waveform viewer** (Verilog simulation only) for every signal in your design, kept in step
   with the rest of the simulator.
-- **A simulated FPGA board**, modelled on a Digilent Nexys 4 / Nexys 4 DDR / Nexys A7 with a
-  Pmod OLED: LEDs, switches, push buttons, 7-segment display, UART, OLED display and
-  accelerometer, including the UART's receive timing.
+- **Simulated peripherals matching Digilent Nexys 4 / Nexys 4 DDR / Nexys A7 boards:**
+  LEDs, switches, push buttons, 7-segment display, UART and accelerometer, plus a Pmod OLED
+  display. Register interfaces and UART receive timing follow the reference peripheral RTL.
 - **Export** of `.mem` memory images for Vivado, and of the generated Verilog testbench and
   the VCD waveform.
 
-Most of these features, and the options that control them, are in **⚙ Settings**.
+The MMIO register map is a convention of the simulator and reference processor/peripheral
+RTL.
+
+Most of these features, and the options that control them, are in **Settings**. Settings
+and the page layout are remembered between visits, in the desktop app too. Execution state,
+recordings and checkpoints are cleared when the page reopens or the simulation settings or
+engine change. **Reset All** in
+Settings returns all of them to the defaults.
 
 ## 1. Writing and debugging programs
 
@@ -51,18 +58,32 @@ Most of these features, and the options that control them, are in **⚙ Settings
   assembling. Increase the Linker size, and for hardware the matching
   `IROM_DEPTH_BITS`/`DMEM_DEPTH_BITS` in the Wrapper. The simulator accepts sizes larger
   than the FPGA's block RAM can hold.
+- **Example sources…**, at the end of the Example menu, lists where examples come from: the
+  simulator's own and the
+  [CG3207 lecture examples](https://github.com/NUS-CG3207/nus-cg3207.github.io/tree/main/docs/miscellaneous/LectureExamples)
+  by default. You can add more GitHub folders
+  (`https://github.com/<owner>/<repo>/tree/<branch>/<folder>`) laid out like
+  [the simulator's own](https://github.com/r-panicker/RVEduSim/tree/main/examples):
+  `index.txt`, `asm/` and `c/`. Folders on your computer can be added as well. They need no
+  `index.txt`: without one, every `.asm`, `.s` and `.c` file in it is listed, and selecting one
+  leaves the Linker sizes as they are. Examples are read afresh each time, so edits show up
+  immediately.
 - **The M extension is off by default.** Without it, `*`, `/` and `%` in C compile to calls
   to libgcc helper functions (`__mulsi3`, ...), which are not linked in. Enable the M
   extension, or use a higher `-O` level, where multiplication by a constant often becomes
   shifts and adds.
-- `ecall` provides RARS-compatible system calls. They are a simulator facility with no
-  hardware counterpart, so programs intended for the FPGA should use the memory-mapped
-  peripherals instead.
+- `ecall` provides RARS-compatible system calls in the functional engine. A hardware
+  processor needs trap handling and runtime software to implement those services. Programs
+  for the reference RTL use the memory-mapped peripherals instead.
 - The text segment is read-only; stores to it are ignored.
 - Writing to a writable memory-mapped register in the Memory panel has the same effect as a
   store to it. Writing to `UART RX` queues a received character.
 - The Locals panel locates C local variables from the stack layout rather than from debug
   information, and may occasionally be inaccurate.
+- The diagnostic console keeps the latest 5,000 messages. When older messages are
+  discarded, a notice shows how many were removed; **Save retained log** downloads the
+  messages still available. Loading or assembling a program clears this console.
+  This limit does not apply to the peripheral UART terminal.
 
 ## 2. Microarchitecture models (JavaScript mode)
 
@@ -99,14 +120,14 @@ the program.
 
 ## 3. Clock and real time
 
-The clock frequency is set by `CLK_DIV_BITS`, as in the board template's top-level module:
-the board's 100 MHz clock divided by 2^`CLK_DIV_BITS`. 1 gives 50 MHz, and
+The clock model follows the reference RTL's top-level module: `CLK_DIV_BITS` divides a
+100 MHz input clock by 2^`CLK_DIV_BITS`. 1 gives 50 MHz, and
 the default of 5 gives 3.125 MHz. The setting also determines how many cycles a UART
 character takes.
 
 *Max speed* runs as fast as the browser allows. *Real time* runs at the set clock frequency,
-so delay loops take as long as on the hardware; at about 100 Hz or slower (`CLK_DIV_BITS` 20
-and up), execution can be followed instruction by instruction. Real time is sustainable only at low clock frequencies, about
+so delay loops take as long as on the hardware. The editor shows the current instruction
+when paused; Pause, Step and Back bring it into view. Real time is sustainable only at low clock frequencies, about
 12.5 MHz for the single-cycle model and about 1.56 MHz for the pipeline. Above that, the
 toolbar shows the fraction of real time achieved.
 
@@ -161,16 +182,17 @@ breakpoints move through that recording.
 
 - A simulation takes time in proportion to the number of cycles. A Run with Icarus records
   *Cycles per Run / Resume* (200,000 by default, about 11 s in the desktop app and a few times
-  that in a browser; 50,000 with post-synthesis simulation on). **Pause** stops it after the
-  current stretch, and **Reset** stops it at once.
+  that in a browser; 50,000 with post-synthesis simulation on). **Pause** cancels the current
+  stretch and keeps the last completed state. **Reset** stops it and clears the recording.
 - **Changing an input** applies it at the cycle shown, whether the simulation is running or
   paused. What had been recorded past that cycle is simulated again with the change, from the
   last checkpoint before it; while running, the change shows within a fraction of a second,
-  and while paused the re-run records *Cycles per Run/Resume* past it. With post-synthesis
+  and while paused the re-run keeps a small lookahead past it. With post-synthesis
   simulation on, a Run is recorded in one go and cannot be paused, since the netlist can only be
   simulated from reset; an input changed while it runs takes effect where it stops.
 - Resuming, or stepping past the end of the recording, simulates further cycles, starting
-  from a checkpoint taken just before the end of the recording.
+  from a checkpoint taken just before the end of the recording. Step records at most a
+  256-cycle lookahead instead of a full Run increment.
 - Checkpoints are taken every 1024 cycles or more (every 200,000 with Verilator in the
   desktop app) and hold every `reg` and memory the simulator finds in your sources. A
   design that keeps state in a `generate` block re-runs from reset instead, and so does one
@@ -242,7 +264,8 @@ compilation error.
   Memories are not recorded in a VCD; their contents are shown in the Memory panel. Clicking
   a cycle in the waveform moves the whole simulator to that cycle. The waveform covers about the
   last 50,000 cycles of a longer run. The VCD can be downloaded for
-  GTKWave or [Surfer](https://surfer-project.org/).
+  GTKWave or [Surfer](https://surfer-project.org/). Pause before clicking a waveform or typing
+  a cycle to move the simulator; while running, the views follow simulation progress.
 - If every register shows `xxxxxxxx`, either none has been written yet or the register file
   was not found; the Registers panel indicates which.
 
@@ -252,8 +275,11 @@ RVEduSim is also a desktop app for Linux, Windows and macOS (Apple silicon), dow
 [Releases page](https://github.com/r-panicker/RVEduSim/releases/latest). It looks and behaves
 like the page, with these differences:
 
+- The example programs other than DIP to LED are read from the RVEduSim website, so they
+  need the network; a folder of your own (Example sources…) does not.
 - Icarus Verilog runs as a native program, so HDL mode works offline. It is about one and a
-  half times as fast as in the browser.
+  half times as fast as in the browser. The exception is post-synthesis simulation: the app
+  does not include Yosys, so turning it on for the first time downloads it, as in the browser.
 - **Verilator** can be chosen instead of Icarus under *Simulator* in **Settings →
   Simulation**; in the browser the setting is shown but disabled. Verilator compiles your
   design to C++ before running it, which takes several seconds after each change to your
@@ -272,9 +298,12 @@ like the page, with these differences:
   command line tools on macOS), the first build downloads one, about 60 MB (100 MB on
   Windows), and prepares it, which can take several minutes (about 7 on Windows in testing).
   Later builds use it offline.
+- On Ubuntu 24.04 or later, install the `.deb` with `sudo apt install ./RVEduSim_*_amd64.deb`,
+  which also installs `g++` for Verilator. On other Linux systems, use the AppImage and make it
+  executable.
 - The installers are not signed. On macOS the app is refused the first time it is opened;
   allow it in System Settings → Privacy & Security → *Open Anyway*. On Windows, choose
-  *More info* → *Run anyway*. On Linux, make the AppImage executable.
+  *More info* → *Run anyway*.
 
 ## 7. Running locally, and the full reference
 

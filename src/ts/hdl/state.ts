@@ -1,10 +1,13 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // HDL mode's state: the settings, the loaded sources, the recording being
 // stepped through, what has been built for it, and what is running. Each
 // group is one object that every part of HDL mode reads and writes.
 
 import type { HdlCheckpoint, HdlWave } from './checkpoints';
-import type { hdlMemFiles } from './memory-images';
 import type { HdlLiveRun } from './live';
+import type { hdlMemFiles } from './memory-images';
 import type { HdlBase } from './seek';
 
 // Cycles a run records, per simulator: long enough to use the inputs while
@@ -12,6 +15,7 @@ import type { HdlBase } from './seek';
 // recorded in one go, and the netlist simulates several times slower, so it
 // has a shorter one.
 export const HDL_CYCLES_DEFAULT = { icarus: 200000, synth: 50000, verilator: 20000000 };
+export const HDL_STEP_CYCLES = 256;
 
 export const hdlConfig = {
   simulator: 'icarus' as 'icarus' | 'verilator',
@@ -22,7 +26,13 @@ export const hdlConfig = {
   liveWave: 'live' as 'pause' | 'live',   // when a live run's waveform is built
   compareEnabled: false,   // cross-check against the JS functional model
   synthEnabled: false,     // synthesise with Yosys and simulate the netlist
+  generation: '2005',      // the Verilog standard the sources are compiled as
+  regPath: '',             // the register file's path, when detection is overridden
 };
+
+export const HDL_GENERATIONS: [value: string, label: string][] = [
+  ['2005', 'Verilog-2005'], ['2001', 'Verilog-2001'], ['1995', 'Verilog-1995'], ['2005-sv', 'SystemVerilog'],
+];
 
 // isPrebuilt: the shipped reference core, whose Wrapper sizes are adjusted to the program.
 // folderPath: where a file loaded from a source folder sits in it.
@@ -42,6 +52,7 @@ export const hdlSources = {
   files: [] as HdlSource[],
   folder: null as HdlFolder | null,
   folderReading: null as Promise<boolean> | null,
+  loadingPrebuilt: false,
 };
 
 export interface TimedInput { cycle: number; code: number; value: number }
@@ -126,12 +137,18 @@ export const hdlCheckpoints = {
 
 export const hdlActivity = {
   running: false,
+  preparing: false,
+  operation: 0,                    // owner of the current asynchronous action
   jobSeq: 0,                       // id of the engine's next job
   live: null as HdlLiveRun | null, // a live Verilator run
   chunked: null as { stop: boolean } | null,                // during an Icarus run in chunks
   paced: null as { cyc: number; applied: number } | null,   // a run without the trace at Real time
   play: null as HdlPlayback | null,                         // playback at Real time
 };
+
+export function hdlIsActive() {
+  return hdlActivity.running || !!(hdlActivity.live || hdlActivity.chunked || hdlActivity.play);
+}
 
 // Playback of a recording at the clock: to the instruction at index to,
 // from wall-clock time wall and cycle cyc0; done runs when it gets there.

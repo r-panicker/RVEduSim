@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+import { hdlHost } from './host';
 // HDL mode's run plumbing: breakpoint search, discarding a recording,
 // the inputs a run starts from and starting a fresh trace.
 
@@ -6,14 +10,11 @@ import { HDL_STIM_ACCEL, HDL_STIM_ADRDY, HDL_STIM_DIP, HDL_STIM_PB, hdlAccelWord
 import { hdlLog, hdlStatus, hdlStopWorker } from './engine';
 import { hdlQueueResim } from './inputs';
 import { hdlCurrentCycle } from './seek';
-import { hdlReadFolder, updateHdlReadiness } from './sources';
+import { hdlReadFolder } from './sources';
+
+import { accel, board, run, ui } from '../machine/state';
 import { hdlActivity, hdlBuild, hdlCheckpoints, hdlRec } from './state';
 import { hdlBuildTrace } from './trace';
-import { accel, board, run, ui } from '../machine/state';
-import { setStatus } from '../ui/editor';
-import { refreshDownloadMenu, sourceLineForPc } from '../ui/execution';
-import { updateToolbarButtonStates } from '../ui/run-control';
-import { updateWaveView } from '../ui/waveform';
 
 // Breakpoints are source lines, exactly as in the functional engine, so
 // the recording is searched by mapping each recorded PC back to its line.
@@ -23,18 +24,33 @@ export function hdlBreakAt(from: number) {
   if (!hdlRec.trace || !run.breakpoints || !run.breakpoints.size) return -1;
   const steps = hdlRec.trace.steps;
   for (let k = Math.max(0, from); k < steps.length; k++) {
-    const line = sourceLineForPc(steps[k].pc);
+    const line = hdlHost.sourceLineForPc(steps[k].pc);
     if (line >= 1 && run.breakpoints.has(line)) return k;
   }
   return -1;
 }
 
-export function hdlDiscardTrace() {
-  // A run still in flight was for what is being discarded.
-  if (hdlActivity.running) hdlStopWorker();
-  hdlRec.epoch++;
+export function hdlDiscardTrace(cancelActive = true) {
+  if (cancelActive) {
+    hdlStopPlay();
+    if (hdlActivity.chunked) hdlActivity.chunked.stop = true;
+    hdlStopWorker();
+    hdlActivity.operation++;
+    hdlActivity.running = false;
+    hdlActivity.preparing = false;
+    hdlActivity.chunked = null;
+    hdlActivity.live = null;
+    hdlActivity.paced = null;
+    hdlRec.epoch++;
+  }
   hdlCheckpoints.set = null;
+  hdlCheckpoints.off = null;
+  hdlCheckpoints.vlOff = null;
   hdlRec.trace = null;
+  hdlRec.seekMark = null;
+  hdlRec.pendingResim = false;
+  hdlRec.stimmedInRun.clear();
+  hdlRec.regKnown.fill(0);
   hdlBuild.lastRtlOut = null;
   hdlRec.idx = 0;
   hdlRec.stim = [];
@@ -43,8 +59,8 @@ export function hdlDiscardTrace() {
   // otherwise the download button and the waveform both keep offering
   // the previous run's data as if it were current.
   hdlBuild.lastVcd = null;
-  refreshDownloadMenu();
-  updateWaveView();
+  hdlHost.refreshDownloadMenu();
+  hdlHost.updateWaveView();
 }
 
 export function hdlCurrentInputs() {
@@ -63,24 +79,38 @@ export function hdlCaptureBaseInputs() {
 export async function hdlWithBusy<T>(fn: () => Promise<T> | T): Promise<T | null> {
   if (hdlActivity.running) return null;
   hdlStopPlay();
+  const operation = ++hdlActivity.operation;
   hdlActivity.running = true;
-  updateHdlReadiness();
-  updateToolbarButtonStates();
+  hdlHost.updateHdlReadiness();
+  hdlHost.updateToolbarButtonStates();
+  hdlHost.updateWaveView();
   const inputs = hdlCurrentInputs();
   try {
-    return await fn();
+    hdlActivity.preparing = true;
+    await hdlReadFolder();
+    if (operation !== hdlActivity.operation) return null;
+    hdlActivity.preparing = false;
+    const result = await fn();
+    return operation === hdlActivity.operation ? result : null;
   } catch (e) {
+    if (operation !== hdlActivity.operation) return null;
     const err = e as { cancelled?: boolean; message?: string } | null;
     if (err && err.cancelled) { hdlStatus('stopped', 'ok'); return null; }
     hdlLog(String(err && err.message ? err.message : e), 'err');
     hdlStatus('error', 'err');
-    setStatus('HDL simulation failed - see the console below the editor', 'error');
+    hdlHost.setStatus('HDL simulation failed - see the console below the editor', 'error');
     return null;
   } finally {
-    hdlActivity.running = false;
-    updateHdlReadiness();
-    updateToolbarButtonStates();
-    setTimeout(() => hdlCatchUpInputs(inputs), 0);
+    if (operation === hdlActivity.operation) {
+      hdlActivity.running = false;
+      hdlActivity.preparing = false;
+      hdlHost.updateHdlReadiness();
+      hdlHost.updateToolbarButtonStates();
+      hdlHost.updateWaveView();
+      setTimeout(() => {
+        if (operation === hdlActivity.operation) hdlCatchUpInputs(inputs);
+      }, 0);
+    }
   }
 }
 
@@ -111,7 +141,7 @@ export function hdlCatchUpInputs(before: ReturnType<typeof hdlCurrentInputs>) {
 // A fresh trace: the current switch positions become the starting
 // environment and the timeline of later changes starts empty.
 export async function hdlStartTrace(budget: number, opts?: { chunk: boolean; } | undefined) {
-  await hdlReadFolder();
+  if (!hdlActivity.running) await hdlReadFolder();
   hdlRec.stim = [];
   hdlRec.rx = [];
   hdlRec.idx = 0;

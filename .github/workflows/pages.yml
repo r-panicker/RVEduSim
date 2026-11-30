@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Rajesh Panicker
+# SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 # Publishes the simulator to GitHub Pages at <owner>.github.io/<repository>/:
 # the page built from src/ (npm run build) and only what it loads.
 # Pages must be set to deploy from GitHub Actions (Settings > Pages > Source).
@@ -17,12 +20,11 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# Built and deployed in separate jobs, as in GitHub's own template: deploying
+# in the job that uploaded can look for the artifact before it is listed.
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
 
@@ -31,7 +33,7 @@ jobs:
           node-version: 22
 
       - name: Build the page
-        run: npm ci && npm run build
+        run: npm ci && npm run typecheck && npm run build
 
       # riscv_simulator.html, the page's old address, forwards to the index.
       - name: Assemble the site
@@ -55,5 +57,12 @@ jobs:
         with:
           path: _site
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5

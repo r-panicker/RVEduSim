@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // Every instruction the simulator claims to support: does it assemble, and
 // does executing it produce the right answer?
 //
@@ -19,7 +22,7 @@ const dom = new JSDOM(html, {
   runScripts: 'dangerously', resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(w) {
-    w.__CM6_DISABLE_CDN = true;
+    w.__RVSIM_EXTERNAL_CM6 = true;
     w.addEventListener('DOMContentLoaded', () => {
       try { w.eval(CM6); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -227,6 +230,20 @@ const CASES = [
    'sw t1, buf, t3\nlw t2, buf',                                       { t2: 0x1234 }],
 ];
 
+// Directed modes must survive assembly, decode and register-file writes.
+CASES.push(
+  ['fadd.s rup', 'li t0, 0x3f800000\nfmv.w.x ft1, t0\nli t0, 0x33800000\nfmv.w.x ft2, t0',
+    'fadd.s ft0, ft1, ft2, rup\nfmv.x.w t2, ft0', { t2: 0x3f800001 }],
+  ['fcvt.s.w rmm', 'li t0, 16777217', 'fcvt.s.w ft0, t0, rmm\nfmv.x.w t2, ft0', { t2: 0x4b800001 }],
+  ['fdiv.s rdn', 'li t0, 0x3f800000\nfmv.w.x ft1, t0\nli t0, 0x40400000\nfmv.w.x ft2, t0',
+    'fdiv.s ft0, ft1, ft2, rdn\nfmv.x.w t2, ft0', { t2: 0x3eaaaaaa }],
+  ['fsqrt.s rup', 'li t0, 0x40000000\nfmv.w.x ft1, t0',
+    'fsqrt.s ft0, ft1, rup\nfmv.x.w t2, ft0', { t2: 0x3fb504f4 }],
+  ['fmadd.d fused cancellation',
+    'li t0, 1\nfcvt.d.w ft1, t0\nli t0, 134217728\nfcvt.d.w ft2, t0\nfdiv.d ft2, ft1, ft2\nfadd.d ft3, ft1, ft2\nfsub.d ft4, ft1, ft2\nfneg.d ft1, ft1',
+    'fmadd.d ft0, ft3, ft4, ft1\nfclass.d t2, ft0', { t2: 0x002 }],
+);
+
 const REG_INDEX = {
   zero: 0, ra: 1, sp: 2, gp: 3, tp: 4, t0: 5, t1: 6, t2: 7, s0: 8, s1: 9,
   a0: 10, a1: 11, a2: 12, a3: 13, a4: 14, a5: 15, a6: 16, a7: 17,
@@ -249,28 +266,28 @@ setTimeout(() => {
   for (const [name, setup, body, checks] of CASES) {
     const src = buildProgram(setup, body);
     try {
-      win.editor.value = src;
-      win.assembleOnly();
+      win.rvsimTest.editor.value = src;
+      win.rvsimTest.assembleOnly();
 
-      const mc = win.eval('program.machineCode') || [];
+      const mc = win.eval("window.rvsimTest.program.machineCode") || [];
       const errs = mc.filter(m => m.error);
       if (errs.length) {
         failures.push(`${name}: did not assemble — ${errs[0].error}`);
         continue;
       }
-      if (!win.eval('program.assembled')) {
+      if (!win.eval("window.rvsimTest.program.assembled")) {
         failures.push(`${name}: assembleOnly() left the program unassembled`);
         continue;
       }
 
       // Run to the halt loop, or until the step budget is spent.
-      const haltAddr = win.eval('program.labels')['__halt'];
-      const bodyAddr = win.eval('program.labels')['__body'];
+      const haltAddr = win.eval("window.rvsimTest.program.labels")['__halt'];
+      const bodyAddr = win.eval("window.rvsimTest.program.labels")['__body'];
       let steps = 0;
       while (steps < 400) {
-        win.stepOnce();
+        win.rvsimTest.stepOnce();
         steps++;
-        if ((win.eval('cpu.pc') >>> 0) === (haltAddr >>> 0)) break;
+        if ((win.eval("window.rvsimTest.cpu.pc") >>> 0) === (haltAddr >>> 0)) break;
       }
       if (steps >= 400) {
         failures.push(`${name}: never reached the halt loop in 400 steps`);
@@ -280,7 +297,7 @@ setTimeout(() => {
       let ok = true;
       for (const [where, want] of Object.entries(checks)) {
         const expected = want === 'PC_OF_BODY' ? (bodyAddr | 0) : (want | 0);
-        const got = win.cpu.regs[REG_INDEX[where]] | 0;
+        const got = win.rvsimTest.cpu.regs[REG_INDEX[where]] | 0;
         if (got !== expected) {
           failures.push(`${name}: ${where} = ${got} (0x${(got >>> 0).toString(16)}), ` +
                         `expected ${expected} (0x${(expected >>> 0).toString(16)})`);

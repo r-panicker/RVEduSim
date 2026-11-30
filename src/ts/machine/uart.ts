@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // The UART: sending, and receiving into the one-byte holding register at
 // the pace the console's send mode sets.
 
@@ -22,11 +25,10 @@ export function uartGapInstr() {
        : Math.max(1, uart.charInstr);
 }
 
-// Hand one byte to the FPGA's holding register. If the program has not
-// taken the previous one, the new byte is lost and the old one kept -
-// The top level module for synthesis acks the UART to release it but leaves
-// UART_RX alone, and raises no flag. Counted here only so the console can say
-// what happened.
+// Model the reference UART controller's one-byte holding register. If the
+// program has not taken the previous byte, the new byte is lost and the old
+// one kept. The RTL raises no overrun flag; the simulator counts drops so
+// the console can report them.
 export function uartDeliverByte(b: number) {
   if (uart.rxFull) { uart.rxDropped++; uart.rxDroppedTotal++; return false; }
   uart.rxByte = b & 0xFF;
@@ -38,8 +40,8 @@ export function uartReportDrops() {
   if (!uart.rxDropped || uart.pending.length) return;
   host.log(`UART RX: ${uart.rxDropped} byte${uart.rxDropped > 1 ? 's' : ''} lost - ` +
       `the program did not read UART_RX before the next character arrived ` +
-      `(${uartGapInstr()} cycles apart). The hardware holds one byte and ` +
-      `discards the rest without any flag, so this would be silent on the board.`, 'warning');
+      `(${uartGapInstr()} cycles apart). The reference UART receiver holds one ` +
+      `byte and drops new arrivals while full, without an overrun flag.`, 'warning');
   uart.rxDropped = 0;
 }
 

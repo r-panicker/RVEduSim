@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // Snapshots of the peripherals' state, which Back restores, and the
 // 7-segment display's value.
 

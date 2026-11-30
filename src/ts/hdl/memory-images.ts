@@ -1,16 +1,19 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+import { hdlHost } from './host';
 // HDL mode: the memory images the Wrapper's $readmemh loads, and the
 // search for the register file the testbench traces.
 
-import { hdlLog } from './engine';
-import { hdlDiscardTrace } from './run';
-import { renderHdlFileList } from './sources';
-import { hdlSources } from './state';
-import { hdlFindWrapper, hdlModuleBody } from './verilog';
 import { getMemByte } from '../machine/memory';
 import { layout, program, type MachineLine, type PlacedLine } from '../machine/state';
-import { setStatus } from '../ui/editor';
-import { DEFAULT_DEPTH_BITS } from '../ui/examples-language';
-import { byId } from '../ui/dom';
+import { hdlLog } from './engine';
+import { hdlDiscardTrace } from './run';
+import { hdlSourcesChanged } from './sources';
+import { hdlConfig, hdlSources } from './state';
+import { hdlFindWrapper, hdlModuleBody } from './verilog';
+
+import { DEFAULT_DEPTH_BITS } from '../examples/config';
 
 // ================================================================
 // Memory images for the Wrapper's $readmemh
@@ -98,9 +101,9 @@ export function hdlSyncReferenceWrapperDepths() {
   hdlLog('Set the prebuilt Wrapper to IROM_DEPTH_BITS ' + need.irom +
     ', DMEM_DEPTH_BITS ' + need.dmem + ' for this program. Set the same two ' +
     'localparams in your own Wrapper.', 'sys');
-  setStatus('Prebuilt Wrapper sized for this program: IROM ' + need.irom +
+  hdlHost.setStatus('Prebuilt Wrapper sized for this program: IROM ' + need.irom +
     ', DMEM ' + need.dmem, 'info');
-  renderHdlFileList();
+  hdlSourcesChanged(true);
   return true;
 }
 
@@ -164,8 +167,7 @@ export function hdlDiscoverRegBank() {
 // What the testbench should actually use: an explicit override from the
 // panel wins, otherwise whatever discovery found.
 export function hdlRegBankPath() {
-  const el = byId<HTMLInputElement>('hdlRegPath');
-  const manual = el && el.value.trim();
+  const manual = hdlConfig.regPath.trim();
   if (manual) return manual;
   return hdlDiscoverRegBank();
 }

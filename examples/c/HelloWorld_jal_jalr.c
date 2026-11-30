@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // UART command echo, greeting printed by a function taking a parameter
 // (C translation of HelloWorld_jal_jalr.asm)
 

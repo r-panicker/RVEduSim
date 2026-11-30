@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 /*
  * Waveform strip - VCD parsing, cycle mapping and cursor lockstep.
  *
@@ -39,7 +42,7 @@ const dom = new JSDOM(html, {
   runScripts: 'dangerously', resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true;
+    window.__RVSIM_EXTERNAL_CM6 = true;
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -164,7 +167,7 @@ setTimeout(async () => {
 
     // ---------------------------------------------------------------
     console.log('\n[1] parseVcd on a hand-written VCD');
-    const p = win.parseVcd(TOY_VCD);
+    const p = win.rvsimTest.parseVcd(TOY_VCD);
 
     check('$timescale is read across the line break', p.timescale === '1ps');
     check('all 4 variables are found', p.vars.length === 4);
@@ -191,31 +194,45 @@ setTimeout(async () => {
     const clk = p.byPath.get('tb.CLK').id;
     const data = p.byPath.get('tb.dut.DATA').id;
     check('a value before any change reads back as the initial dump',
-      win.waveValueAt(p, clk, 0) === '0');
+      win.rvsimTest.waveValueAt(p, clk, 0) === '0');
     check('value lookup takes the last change at or before the time',
-      win.waveValueAt(p, clk, 7) === '1' && win.waveValueAt(p, clk, 12) === '0');
+      win.rvsimTest.waveValueAt(p, clk, 7) === '1' && win.rvsimTest.waveValueAt(p, clk, 12) === '0');
     check('a bus value is found the same way',
-      win.waveValueAt(p, data, 12) === 'b10101010');
+      win.rvsimTest.waveValueAt(p, data, 12) === 'b10101010');
     check('a time past the end holds the final value',
-      win.waveValueAt(p, data, 9999) === 'b00001111');
+      win.rvsimTest.waveValueAt(p, data, 9999) === 'b00001111');
 
-    check('a binary bus formats as hex', win.waveFormatValue('b10101010', 8) === 'aa');
-    check('a narrower bus formats as hex too', win.waveFormatValue('b0110', 4) === '6');
+    check('a binary bus formats as hex', win.rvsimTest.waveFormatValue('b10101010', 8) === 'aa');
+    check('a narrower bus formats as hex too', win.rvsimTest.waveFormatValue('b0110', 4) === '6');
     check('an all-x bus stays symbolic rather than reading as 0',
-      win.waveFormatValue('bxxxxxxxx', 8) === 'x');
-    check('a scalar passes through', win.waveFormatValue('1', 1) === '1');
+      win.rvsimTest.waveFormatValue('bxxxxxxxx', 8) === 'x');
+    check('a scalar passes through', win.rvsimTest.waveFormatValue('1', 1) === '1');
 
     // Cycle divisor: CLK toggles every 5 units, so a period is 10.
-    check('the cycle divisor comes from CLK\'s own period', win.waveTicksPerCycle(p) === 10);
+    check('the cycle divisor comes from CLK\'s own period', win.rvsimTest.waveTicksPerCycle(p) === 10);
 
     console.log('\n[2] A VCD with no CLK falls back rather than dividing by zero');
-    const noClk = win.parseVcd([
+    const noClk = win.rvsimTest.parseVcd([
       '$timescale 1ns $end', '$scope module tb $end',
       '$var wire 1 ! SOMETHING $end', '$upscope $end', '$enddefinitions $end',
       '#0', '0!', '#7', '1!'
     ].join('\n'));
-    check('a sane default divisor is used', win.waveTicksPerCycle(noClk) === 10);
+    check('a sane default divisor is used', win.rvsimTest.waveTicksPerCycle(noClk) === 10);
     check('the signal is still parsed', noClk.vars.length === 1);
+
+    // A dump that starts late (+VCDFROM, as Verilator writes it): its
+    // starting values come before its first timestamp, and belong to it.
+    const late = win.rvsimTest.parseVcd([
+      '$timescale 1ps $end', '$scope module cg3207_hdl_tb $end',
+      '$var wire 1 ! CLK $end', '$var wire 8 " LED [7:0] $end', '$upscope $end', '$enddefinitions $end',
+      '$dumpvars', '0!', 'b00000000 "', '$end',
+      '#500005000', '1!', '#500010000', '0!', '#500015000', '1!', 'b00000101 "', '#500020000', '0!'
+    ].join('\n'));
+    const ledAt = late.changes.get('"').times;
+    check('starting values written before the first timestamp belong to it (' + ledAt[0] + ')',
+      ledAt[0] === 500005000 && late.changes.get('!').times[0] === 500005000);
+    check('so the waveform starts where the dump did (cycle ' + win.rvsimTest.waveFirstCycle(late) + '), not at 0',
+      win.rvsimTest.waveFirstCycle(late) === 50000);
 
     // ---------------------------------------------------------------
     console.log('\n[3] Dock availability follows the engine mode');
@@ -225,27 +242,27 @@ setTimeout(async () => {
     const dockEl = doc.getElementById('waveDock');
     const foldBtn = doc.getElementById('waveFoldBtn');
     check('the toolbar button reads Waveform in HDL mode', (() => {
-      win.setSimEngineMode('hdl'); const t = doc.getElementById('btnViz').textContent; win.setSimEngineMode('js'); return /Waveform/.test(t);
+      win.rvsimTest.setSimEngineMode('hdl'); const t = doc.getElementById('btnViz').textContent; win.rvsimTest.setSimEngineMode('js'); return /Waveform/.test(t);
     })());
-    win.setSimEngineMode('js');
-    win.updateWaveAvailability();
+    win.rvsimTest.setSimEngineMode('js');
+    win.rvsimTest.updateWaveAvailability();
     check('the strip is absent in JS mode', !doc.body.classList.contains('hdl-mode'));
     check('the strip is closed in JS mode', !doc.body.classList.contains('wave-open'));
-    win.setSimEngineMode('hdl');
+    win.rvsimTest.setSimEngineMode('hdl');
     check('present in HDL mode', doc.body.classList.contains('hdl-mode'));
     check('off leaves no inline height to fight the layout',
       doc.body.classList.contains('wave-open') || dockEl.style.flex === '');
 
     console.log('\n[4] Empty states say what to do instead of showing a blank canvas');
-    win.setHdlDumpVcd(false);
-    if (!doc.body.classList.contains('wave-open')) win.toggleWaveDock();
+    win.rvsimTest.setHdlDumpVcd(false);
+    if (!doc.body.classList.contains('wave-open')) win.rvsimTest.toggleWaveDock();
     const dock = doc.getElementById('waveDock');
     check('the strip opens', doc.body.classList.contains('wave-open'));
     check('with VCD off it says so and offers to turn it on',
       dock.classList.contains('wave-empty') &&
       /VCD/.test(doc.getElementById('waveNotice').textContent) &&
       !!doc.getElementById('waveNotice').querySelector('button'));
-    win.setHdlDumpVcd(true);
+    win.rvsimTest.setHdlDumpVcd(true);
     check('with VCD on but nothing run, it asks for a run',
       dock.classList.contains('wave-empty') &&
       /Run the program/.test(doc.getElementById('waveNotice').textContent));
@@ -253,65 +270,65 @@ setTimeout(async () => {
     console.log('\n[4a] Registers and memory are read-only in HDL mode');
     // HDL state is replayed from the recording on every seek, so an edit would
     // be silently discarded on the next Step. It must not look editable.
-    win.setSimEngineMode('js');
-    win.updateRegisters();
+    win.rvsimTest.setSimEngineMode('js');
+    win.rvsimTest.updateRegisters();
     check('in JS mode register cells are editable',
       doc.querySelectorAll('#regBody .reg-editable').length > 0);
     doc.getElementById('memAddr').value = '00002000';
     doc.getElementById('memRows').value = '8';
-    win.memGo('data');
+    win.rvsimTest.memGo('data');
     check('in JS mode data memory has editable cells',
       doc.querySelectorAll('#memView [contenteditable="true"], #memView .word-cell:not(.readonly-code)').length > 0);
 
-    win.setSimEngineMode('hdl');
-    win.updateRegisters();
+    win.rvsimTest.setSimEngineMode('hdl');
+    win.rvsimTest.updateRegisters();
     check('in HDL mode no register cell is editable',
       doc.querySelectorAll('#regBody .reg-editable').length === 0);
     check('and they say why', /Read-only in HDL mode/.test(
       doc.querySelector('#regBody .readonly-code').getAttribute('title')));
-    win.memGo('data');
+    win.rvsimTest.memGo('data');
     check('in HDL mode data memory has no editable cell',
       doc.querySelectorAll('#memView [contenteditable="true"], #memView .word-cell:not(.readonly-code)').length === 0);
     check('memory says why too', /Read-only in HDL mode/.test(
       doc.querySelector('#memView .readonly-code').getAttribute('title') || ''));
 
     // Even if a stale row or a shortcut reaches an edit entry point.
-    win.startRegEdit(doc.createElement('td'));
+    win.rvsimTest.startRegEdit(doc.createElement('td'));
     check('the edit entry points refuse in HDL mode',
       /Read-only in HDL mode/.test(doc.getElementById('statusBar').textContent));
 
     // The legend must not still advertise "Editable" over cells that are not.
     const legendText = () => doc.querySelector('.mem-legend').textContent.replace(/\s+/g, ' ').trim();
     for (const seg of ['code', 'data', 'stack', 'mmio']) {
-      win.memGo(seg);
+      win.rvsimTest.memGo(seg);
       check(`the ${seg} legend drops the editability note in HDL mode`,
         !/Editable|Read only/.test(legendText()));
     }
     check('and its separator goes with it', doc.getElementById('memLegendSep').hidden === true);
-    win.setSimEngineMode('js');
-    win.memGo('data');
+    win.rvsimTest.setSimEngineMode('js');
+    win.rvsimTest.memGo('data');
     check('back in JS mode the note returns', /Editable/.test(legendText()));
     check('and so does the separator', doc.getElementById('memLegendSep').hidden === false);
-    win.setSimEngineMode('hdl');
+    win.rvsimTest.setSimEngineMode('hdl');
 
     console.log('\n[4d] UART receive: one byte, and it can be lost');
-    win.setSimEngineMode('js');
-    win.setLanguageMode('asm');
-    win.resetAll();
+    win.rvsimTest.setSimEngineMode('js');
+    win.rvsimTest.setLanguageMode('asm');
+    win.rvsimTest.resetAll();
     const U = 0xFFFF0000;
-    const rxValid = () => win.readMem(U + 0x00, 4, true) & 1;
-    const rxRead  = () => win.readMem(U + 0x04, 4, false) & 0xFF;
-    const st = () => win.getUartRxState();
+    const rxValid = () => win.rvsimTest.readMem(U + 0x00, 4, true) & 1;
+    const rxRead  = () => win.rvsimTest.readMem(U + 0x04, 4, false) & 0xFF;
+    const st = () => win.rvsimTest.getUartRxState();
 
     // Deliver straight into the holding register, bypassing the console UI.
-    win.setUartSendMode('paste');
+    win.rvsimTest.setUartSendMode('paste');
     check('nothing is waiting to begin with', rxValid() === 0 && st().full === false);
     check('a read with nothing waiting returns 0 and consumes nothing',
       rxRead() === 0 && st().full === false);
 
     // One byte in, one byte out.
-    win.writeMem(U + 0x04, 0x41, 4);      // writing UART_RX queues a byte, as the panel does
-    win.uartTickDelivery();
+    win.rvsimTest.writeMem(U + 0x04, 0x41, 4);      // writing UART_RX queues a byte, as the panel does
+    win.rvsimTest.uartTickDelivery();
     check('after delivery the register holds it and RX_VALID is 1',
       st().full === true && st().byte === 0x41 && rxValid() === 1);
     check('reading the valid flag does not consume the byte',
@@ -320,39 +337,39 @@ setTimeout(async () => {
     check('and clears RX_VALID', rxValid() === 0 && st().full === false);
 
     // Overrun: a byte arriving while one is unread is lost, oldest kept.
-    win.writeMem(U + 0x04, 0x42, 4);
-    win.uartTickDelivery();
-    win.writeMem(U + 0x04, 0x43, 4);
-    win.uartTickDelivery();
+    win.rvsimTest.writeMem(U + 0x04, 0x42, 4);
+    win.rvsimTest.uartTickDelivery();
+    win.rvsimTest.writeMem(U + 0x04, 0x43, 4);
+    win.rvsimTest.uartTickDelivery();
     check('a byte arriving while one is unread is dropped',
       st().full === true && st().byte === 0x42);
     check('the older byte is the one that survives, as the top level module for synthesis keeps it',
       rxRead() === 0x42);
     check('the drop was counted so the console can report it',
-      win.getUartRxState().dropped >= 1);
+      win.rvsimTest.getUartRxState().dropped >= 1);
 
-    win.resetAll();
+    win.rvsimTest.resetAll();
     check('reset clears both sides',
-      win.getUartRxState().full === false && win.getUartPending().length === 0);
+      win.rvsimTest.getUartRxState().full === false && win.rvsimTest.getUartPending().length === 0);
 
     console.log('\n[4c] OLED double buffering');
-    win.setSimEngineMode('js');
-    win.setLanguageMode('asm');
+    win.rvsimTest.setSimEngineMode('js');
+    win.rvsimTest.setLanguageMode('asm');
     const OLED = 0xFFFF0000;
     const px = (c, r) => {
-      const b = win.getOledBuffer();
+      const b = win.rvsimTest.getOledBuffer();
       const i = (r * 96 + c) * 4;
       return [b[i], b[i + 1], b[i + 2]].join(',');
     };
     const draw = (c, r, v) => {
-      win.writeMem(OLED + 0x20, c, 4);
-      win.writeMem(OLED + 0x24, r, 4);
-      win.writeMem(OLED + 0x28, v, 4);
+      win.rvsimTest.writeMem(OLED + 0x20, c, 4);
+      win.rvsimTest.writeMem(OLED + 0x24, r, 4);
+      win.rvsimTest.writeMem(OLED + 0x28, v, 4);
     };
-    const present = () => win.writeMem(OLED + 0x2C, 0x08, 4);
+    const present = () => win.rvsimTest.writeMem(OLED + 0x2C, 0x08, 4);
 
-    win.resetAll();
-    win.writeMem(OLED + 0x2C, 0x10, 4);          // 16-bit, vary_pixel_data
+    win.rvsimTest.resetAll();
+    win.rvsimTest.writeMem(OLED + 0x2C, 0x10, 4);          // 16-bit, vary_pixel_data
     draw(10, 10, 0xF800);
     check('before any present, a write shows immediately',
       px(10, 10) === '248,0,0');
@@ -377,33 +394,33 @@ setTimeout(async () => {
       px(10, 10) === '248,0,0' && px(11, 10) === '0,0,248');
 
     // Bit 3 presents; it must not be taken as a mode.
-    win.writeMem(OLED + 0x2C, 0x04, 4);          // 8-bit, autoadvance_col
-    win.writeMem(OLED + 0x20, 0, 4);
-    win.writeMem(OLED + 0x24, 20, 4);
-    win.writeMem(OLED + 0x28, 0xE0, 4);
+    win.rvsimTest.writeMem(OLED + 0x2C, 0x04, 4);          // 8-bit, autoadvance_col
+    win.rvsimTest.writeMem(OLED + 0x20, 0, 4);
+    win.rvsimTest.writeMem(OLED + 0x24, 20, 4);
+    win.rvsimTest.writeMem(OLED + 0x28, 0xE0, 4);
     present();
-    win.writeMem(OLED + 0x28, 0x1C, 4);
-    win.writeMem(OLED + 0x28, 0x03, 4);
+    win.rvsimTest.writeMem(OLED + 0x28, 0x1C, 4);
+    win.rvsimTest.writeMem(OLED + 0x28, 0x03, 4);
     present();
     check('a present does not disturb the configured mode',
       px(0, 20) === '224,0,0' && px(1, 20) === '0,224,0' && px(2, 20) === '0,0,192');
 
     check('swap status lives at its own address, OLED_STATUS',
-      win.readMem(OLED + 0x30, 4, true) === 0);
+      win.rvsimTest.readMem(OLED + 0x30, 4, true) === 0);
     check('OLED_CTRL stays write-only and is not the status register',
-      win.readMem(OLED + 0x2C, 4, true) === 0x04);
+      win.rvsimTest.readMem(OLED + 0x2C, 4, true) === 0x04);
     check('OLED_STATUS ignores writes, as a read-only register should', (() => {
-      win.writeMem(OLED + 0x30, 0xFF, 4);
-      return win.readMem(OLED + 0x30, 4, true) === 0;
+      win.rvsimTest.writeMem(OLED + 0x30, 0xFF, 4);
+      return win.rvsimTest.readMem(OLED + 0x30, 4, true) === 0;
     })());
 
-    win.resetAll();
+    win.rvsimTest.resetAll();
     check('reset goes back to a single blank page', px(10, 10) === '0,0,0');
-    win.writeMem(OLED + 0x2C, 0x10, 4);          // reset cleared the mode too
+    win.rvsimTest.writeMem(OLED + 0x2C, 0x10, 4);          // reset cleared the mode too
     draw(10, 10, 0xF800);
     check('and a write shows immediately again after reset',
       px(10, 10) === '248,0,0');
-    win.resetAll();
+    win.rvsimTest.resetAll();
 
     console.log('\n[4b] Signal picker wiring');
     const picker = doc.getElementById('wavePicker');
@@ -415,28 +432,28 @@ setTimeout(async () => {
     check('the picker overlays rather than reflowing the strip',
       /\.wave-picker\s*\{[^}]*position:\s*absolute/.test(html));
 
-    win.toggleWavePicker();
+    win.rvsimTest.toggleWavePicker();
     check('+ Signal opens it', picker.hidden === false);
     check('the button marks itself active',
       doc.getElementById('waveAddBtn').classList.contains('active'));
     check('with no VCD it says where the list comes from',
       /VCD dump/.test(doc.getElementById('wavePickerList').textContent));
-    win.toggleWavePicker();
+    win.rvsimTest.toggleWavePicker();
     check('+ Signal closes it again', picker.hidden === true);
 
+    const hdrTitles = Array.from(doc.querySelectorAll('#waveDock .wave-hdr-actions button')).map(btn => btn.title);
+    const at = t => hdrTitles.findIndex(x => x.startsWith(t));
     check('zoom and fit controls exist',
-      /onclick="waveZoom\(2\)"/.test(html) && /onclick="waveZoom\(0\.5\)"/.test(html) &&
-      /onclick="waveFit\(\)"/.test(html));
+      at('Zoom out') >= 0 && at('Zoom in') >= 0 && at('Fit the available waveform') >= 0);
     check('pan controls sit to the left of them',
-      html.indexOf('onclick="wavePan(-1)"') < html.indexOf('onclick="wavePan(1)"') &&
-      html.indexOf('onclick="wavePan(1)"') < html.indexOf('onclick="waveZoom(2)"'));
-    check('the canvas advertises click, wheel and drag',
-      /id="waveCanvas"[^>]*title="[^"]*[Cc]lick[^"]*wheel[^"]*drag/.test(html));
+      at('Pan to earlier') >= 0 && at('Pan to earlier') < at('Pan to later') && at('Pan to later') < at('Zoom out'));
+    check('the canvas advertises click, ctrl+scroll and drag',
+      /[Cc]lick.*ctrl\+scroll.*drag/.test(doc.getElementById('waveCanvas').title));
 
     // ---------------------------------------------------------------
     console.log('\n[5] A real Icarus run: submodule signals and cursor lockstep');
-    win.hdlSetSources(DESIGN.map(n => ({ name: n, src: fs.readFileSync(path.join(RV, n), 'utf8') })));
-    win.editor.value = [
+    win.rvsimTest.hdlSetSources(DESIGN.map(n => ({ name: n, src: fs.readFileSync(path.join(RV, n), 'utf8') })));
+    win.rvsimTest.editor.value = [
       '.text', 'main:',
       '  addi t0, x0, 5',
       '  addi t1, x0, 7',
@@ -445,17 +462,17 @@ setTimeout(async () => {
       '  sw   t2, 0x60(t3)',
       'halt:', '  jal  x0, halt'
     ].join('\n');
-    win.assembleOnly();
+    win.rvsimTest.assembleOnly();
 
-    const tb = win.hdlBuildTestbench({ regBankPath: win.hdlDiscoverRegBank() });
+    const tb = win.rvsimTest.hdlBuildTestbench({ regBankPath: win.rvsimTest.hdlDiscoverRegBank() });
     const icarus = await makeIcarus(tb);
     check('the generated testbench compiles', icarus.ok);
 
     if (icarus.ok) {
-      const { out, vcd } = await icarus.run(['+CYCLES=60', '+TRACE=2', '+VCD'], win.hdlMemFiles());
+      const { out, vcd } = await icarus.run(['+CYCLES=60', '+TRACE=2', '+VCD'], win.rvsimTest.hdlMemFiles());
       check('the run dumped a VCD', !!vcd && vcd.length > 0);
 
-      const rp = win.parseVcd(vcd);
+      const rp = win.rvsimTest.parseVcd(vcd);
       check('the real VCD parses into signals', rp.vars.length > 50);
       check('its timescale is read', /ps|ns/.test(rp.timescale));
 
@@ -472,13 +489,13 @@ setTimeout(async () => {
       // Derived, not assumed: the testbench's clock is 10ns and the VCD is
       // in ps, so a cycle is 10000 ticks. Deriving it is what stops an
       // edited clock from silently sliding the cursor.
-      const tpc = win.waveTicksPerCycle(rp);
+      const tpc = win.rvsimTest.waveTicksPerCycle(rp);
       check('the cycle divisor is derived from the real CLK (got ' + tpc + ')',
         tpc === 10000 || tpc === 10);
 
       // Lockstep: at every recorded step, the PC the waveform holds at the
       // cursor's cycle must be the PC the trace attributes to that step.
-      const trace = win.hdlParseTrace(out);
+      const trace = win.rvsimTest.hdlParseTrace(out);
       check('the run recorded instructions', trace.steps.length >= 5);
       const pcVar = rp.byPath.get('cg3207_hdl_tb.dut.PC');
       check('PC is addressable by its full path', !!pcVar);
@@ -486,8 +503,8 @@ setTimeout(async () => {
         let agree = 0, tested = 0;
         for (let i = 0; i < Math.min(6, trace.steps.length); i++) {
           const s = trace.steps[i];
-          const raw = win.waveValueAt(rp, pcVar.id, s.cyc * tpc);
-          const wave = win.waveFormatValue(raw, pcVar.width).padStart(8, '0');
+          const raw = win.rvsimTest.waveValueAt(rp, pcVar.id, win.rvsimTest.waveTimeOfCycle(rp, s.cyc));
+          const wave = win.rvsimTest.waveFormatValue(raw, pcVar.width).padStart(8, '0');
           tested++;
           if (wave === s.pc.toString(16).padStart(8, '0')) agree++;
         }
@@ -500,32 +517,32 @@ setTimeout(async () => {
       // Hand the page the VCD the run just produced, so the viewport maths
       // runs against a real end cycle rather than an invented one.
       win.__vcdUnderTest = vcd;
-      win.eval('hdlBuild.lastVcd = window.__vcdUnderTest; waveEnsureParsed();');
-      const st = () => win.getWaveState();
+      win.eval("window.rvsimTest.hdlBuild.lastVcd = window.__vcdUnderTest; window.rvsimTest.waveEnsureParsed();");
+      const st = () => win.rvsimTest.getWaveState();
       check('the page parsed the VCD it was handed', !!st().parsed);
 
-      win.waveFit();
+      win.rvsimTest.waveFit();
       const fitted = st();
       check('Fit starts at cycle 0', fitted.start === 0);
       const end = fitted.span - 1;
       check('Fit spans the whole run (got ' + fitted.span + ')', fitted.span > 20);
 
-      win.waveSetSpan(10, 0);
+      win.rvsimTest.waveSetSpan(10, 0);
       check('a 10-cycle window can be set at the left edge',
         st().span === 10 && st().start === 0);
 
-      win.wavePan(1);
+      win.rvsimTest.wavePan(1);
       check('one press right moves half a window', st().start === 5);
-      win.wavePan(1);
+      win.rvsimTest.wavePan(1);
       check('presses accumulate', st().start === 10);
       check('panning does not change the zoom', st().span === 10);
-      win.wavePan(-1); win.wavePan(-1);
+      win.rvsimTest.wavePan(-1); win.rvsimTest.wavePan(-1);
       check('panning back returns to where it started', st().start === 0);
-      win.wavePan(-1);
+      win.rvsimTest.wavePan(-1);
       check('panning left at cycle 0 stops there rather than going negative',
         st().start === 0);
 
-      for (let i = 0; i < 200; i++) win.wavePan(1);
+      for (let i = 0; i < 200; i++) win.rvsimTest.wavePan(1);
       const far = st();
       check('panning right stops with the last cycle on screen (start ' +
         far.start + ' + span ' + far.span + ' vs end ' + end + ')',
@@ -535,15 +552,15 @@ setTimeout(async () => {
       console.log('\n[7] Going to a cycle typed into the header');
       const box = doc.getElementById('waveCycleInput');
       check('the header has a cycle box, showing the cycle the simulator is at', !!box && box.value === '0');
-      win.waveSetSpan(10, 0);
+      win.rvsimTest.waveSetSpan(10, 0);
       box.value = '30';
       box.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       check('Enter puts the cycle typed in the middle of the view (start ' + st().start + ')',
         st().start === 25 && st().span === 10);
       check('…and the box shows the simulator\'s cycle again', box.value === '0');
-      win.waveGotoCycle('1,000,000');
+      win.rvsimTest.waveGotoCycle('1,000,000');
       check('a cycle past the end goes to the end', st().start === Math.max(0, end - st().span + 1));
-      check('something that is not a number changes nothing', win.waveGotoCycle('abc') === false &&
+      check('something that is not a number changes nothing', win.rvsimTest.waveGotoCycle('abc') === false &&
         st().start === Math.max(0, end - st().span + 1));
     }
 

@@ -1,15 +1,17 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // HDL mode: the files and plusargs a run is given, and compiling the
 // sources once per set.
 
+import { accel, uart } from '../machine/state';
+import { uartGapInstr } from '../machine/uart';
 import { hdlBuildCkModule, hdlCkState } from './checkpoints';
 import { hdlCompile, hdlLog, hdlPreprocess, hdlReportVerilator, hdlStatus, hdlVerilate } from './engine';
 import { hdlAllSources, hdlRegBankPath } from './memory-images';
 import { hdlBuild, hdlConfig, hdlRec, hdlSources } from './state';
 import { hdlBuildTestbench, hdlHasDoubleBuffer } from './testbench';
 import { hdlHash, hdlHex32 } from './verilog';
-import { accel, uart } from '../machine/state';
-import { uartGapInstr } from '../machine/uart';
-import { byId } from '../ui/dom';
 
 // ================================================================
 // Runtime environment handed to vvp
@@ -57,7 +59,7 @@ export function hdlSyncRx() {
 // Nothing program-specific reaches the Verilog, so the compiled
 // binary only has to be rebuilt when the sources themselves change. Runs, steps and input edits all reuse it.
 export async function hdlEnsureCompiled(quiet: boolean) {
-  const gen = (byId<HTMLSelectElement>('hdlGeneration') || {}).value || '2005';
+  const gen = hdlConfig.generation || '2005';
   let rb = hdlRegBankPath();
   const dbuf = hdlHasDoubleBuffer();
   const state = hdlCkState(hdlConfig.simulator === 'verilator');

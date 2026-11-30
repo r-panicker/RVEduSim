@@ -1,7 +1,11 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+import { hdlHost } from './host';
 
 import { HDL_CK_CYC_LINE, hdlVcdFromBytes } from './checkpoints';
 import { HDL_CYCLES_DEFAULT, hdlActivity, hdlConfig, hdlSources } from './state';
-import { log, setStatus } from '../ui/editor';
+
 import { errorMessage } from '../errors';
 /* ================================================================
    HDL SIMULATION MODE (Icarus Verilog -> WebAssembly)
@@ -39,10 +43,9 @@ export const HDL_ENGINE_SOURCES = [
   'verisim/'
 ];
 
-// In the desktop app (electron/) Icarus runs natively, and the stages get
+// In the desktop app Icarus runs natively, and the stages get
 // the same files and arguments the WASM build would.
 export const hdlNative = (window.rvNative && window.rvNative.icarus) ? window.rvNative : null;
-// The app carries vendor/ beside the page, so the local copies come first.
 export const hdlNativeJobs = new Set<number>();
 // The desktop app's bridge, for code only reached in the app.
 export function hdlBridge(): RvNative {
@@ -85,15 +88,15 @@ export const HDL_LOG_CLASS: Record<string, string> = { err: 'error', warn: 'warn
 export function hdlLog(msg: string, cls: string) {
   const type = HDL_LOG_CLASS[cls] || '';
   String(msg).replace(/\s+$/, '').split('\n')
-    .forEach(line => log('[HDL] ' + line, type));
+    .forEach(line => hdlHost.log('[HDL] ' + line, type));
 }
 // There is no separate HDL console to wipe; mark the start of a run so a
 // fresh compile is easy to find in the scrollback.
 export function hdlClearConsole() {
-  log('[HDL] ------------------------------------------------', 'info');
+  hdlHost.log('[HDL] ------------------------------------------------', 'info');
 }
 export function hdlStatus(text: string, cls: string) {
-  setStatus('HDL: ' + text,
+  hdlHost.setStatus('HDL: ' + text,
     cls === 'err' ? 'error' : cls === 'ok' ? 'success' : '');
 }
 
@@ -105,7 +108,8 @@ export async function loadHdlEngine() {
   if (hdlEngineLoading) return hdlEngineLoading;
   hdlEngineLoading = (async () => {
     let lastErr: unknown = null;
-    for (const base of HDL_ENGINE_SOURCES) {
+    for (const source of HDL_ENGINE_SOURCES) {
+      const base = new URL(source, location.href).href;
       try {
         hdlStatus('loading engine from ' + base + ' …', 'busy');
         const [ivlpp, ivl, vvp]: { default: HdlToolFactory }[] = await Promise.all([
@@ -187,15 +191,29 @@ export function hdlWorkerGet() {
   return w;
 }
 
+// A native job, failed at once by hdlStopWorker as a worker job is, not
+// when the killed process has been reaped: until then the page would still
+// be busy, and a Run straight after a Reset would be dropped.
+const hdlNativeCancels = new Map<number, (e: Error) => void>();
+export function hdlNativeJob<T>(id: number, call: Promise<T>): Promise<T> {
+  hdlNativeJobs.add(id);
+  return new Promise<T>((resolve, reject) => {
+    hdlNativeCancels.set(id, reject);
+    call.then(resolve, reject);
+  }).finally(() => { hdlNativeJobs.delete(id); hdlNativeCancels.delete(id); });
+}
+
 // Ends the worker and fails whatever it was running. With no error
 // given, that is a cancellation: the run was discarded mid-flight.
 export function hdlStopWorker(err?: Error) {
+  if (!err) hdlWorkerFailed = false;
   if (window.rvNative) for (const id of hdlNativeJobs) window.rvNative.hdlKill(id);
   if (hdlWorker) hdlWorker.terminate();
   if (hdlWorkerUrl) URL.revokeObjectURL(hdlWorkerUrl);
   hdlWorker = null;
   hdlWorkerUrl = null;
   const e = err || Object.assign(new Error('cancelled'), { cancelled: true });
+  for (const cancel of hdlNativeCancels.values()) cancel(e);
   for (const job of hdlWorkerJobs.values()) job.reject(e);
   hdlWorkerJobs.clear();
 }
@@ -207,15 +225,10 @@ export async function hdlTool(tool: HdlToolName, files: HdlToolFiles, args: stri
                               opts: { keep?: RegExp; merge?: boolean } = {}): Promise<HdlToolResult> {
   if (hdlNative) {
     const id = ++hdlActivity.jobSeq;
-    hdlNativeJobs.add(id);
-    try {
-      const r = await hdlNative.hdlRun(id, tool, files, args,
-        { merge: !!opts.merge, keep: opts.keep ? opts.keep.source : null });
-      if (r.cancelled) throw Object.assign(new Error('cancelled'), { cancelled: true });
-      return r;
-    } finally {
-      hdlNativeJobs.delete(id);
-    }
+    const r = await hdlNativeJob(id, hdlNative.hdlRun(id, tool, files, args,
+      { merge: !!opts.merge, keep: opts.keep ? opts.keep.source : null }));
+    if (r.cancelled) throw Object.assign(new Error('cancelled'), { cancelled: true });
+    return r;
   }
   await loadHdlEngine();
   if (!hdlWorkerFailed) {
@@ -294,13 +307,7 @@ export async function hdlSimulate(vvpBytes: Uint8Array, memFiles: HdlToolFiles, 
 // A Verilator model takes the same plusargs and files as vvp does.
 export async function hdlRunModel(model: unknown, files: HdlToolFiles, plusargs: string[]) {
   const id = ++hdlActivity.jobSeq;
-  hdlNativeJobs.add(id);
-  let r: RvNativeRun;
-  try {
-    r = await hdlBridge().vlRun(id, model, files, plusargs || [], { merge: true, keep: HDL_RUN_KEEP.source });
-  } finally {
-    hdlNativeJobs.delete(id);
-  }
+  const r = await hdlNativeJob(id, hdlBridge().vlRun(id, model, files, plusargs || [], { merge: true, keep: HDL_RUN_KEEP.source }));
   if (r.cancelled) throw Object.assign(new Error('cancelled'), { cancelled: true });
   return hdlDecodeRun(r);
 }
@@ -355,13 +362,7 @@ export async function hdlVerilate(tb: string, gen: string, ck: string) {
   }
   hdlStatus('building with Verilator...', 'busy');
   const id = ++hdlActivity.jobSeq;
-  hdlNativeJobs.add(id);
-  let r: RvNativeBuild;
-  try {
-    r = await hdlBridge().vlBuild(id, files, { language, headers, waveTop: hdlConfig.waveTop });
-  } finally {
-    hdlNativeJobs.delete(id);
-  }
+  const r = await hdlNativeJob(id, hdlBridge().vlBuild(id, files, { language, headers, waveTop: hdlConfig.waveTop }));
   if (r.cancelled) throw Object.assign(new Error('cancelled'), { cancelled: true });
   if (r.ok) {
     hdlLog(r.cached ? 'Reusing the Verilator model built earlier for these sources.'
@@ -428,8 +429,5 @@ export function hdlFilterNoise(text: string) {
 
 // Run once the page has loaded every module (main.ts), in page order.
 export function onEngineLoad() {
-  if (window.rvNative) {
-    HDL_ENGINE_SOURCES.sort((a, b) => Number(/^https?:/.test(a)) - Number(/^https?:/.test(b)));
-  }
   if (window.rvNative && window.rvNative.onVlProgress) window.rvNative.onVlProgress(hdlOnVerilatorProgress);
 }

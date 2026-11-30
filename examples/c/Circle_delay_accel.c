@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // Memory this program needs: IROM_DEPTH_BITS 11, DMEM_DEPTH_BITS 9
 // (2**11 = 2048 bytes of code, 2**9 = 512 bytes of data). The simulator sets its
 // Linker segments from these when you pick the example; set the same two

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // UART command echo: type A then Enter for a greeting (C translation of HelloWorld.asm)
 
 // Memory this program needs: IROM_DEPTH_BITS 9, DMEM_DEPTH_BITS 9

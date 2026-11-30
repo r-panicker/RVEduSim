@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+import { hdlHost } from './host';
 // ================================================================
 // Post-synthesis simulation (Yosys)
 // ================================================================
@@ -14,15 +18,14 @@
 // CDN URL the first time this option is used, then served from the
 // browser's HTTP cache.
 
+import { layout } from '../machine/state';
 import { hdlRxFile, hdlStimFile } from './compile';
 import { hdlCompile, hdlLog, hdlPreprocess, hdlSimulate, hdlStatus } from './engine';
 import { hdlConfig, hdlSources } from './state';
 import { hdlBuildTestbench } from './testbench';
 import { hdlPlusargs } from './trace';
 import { hdlFindWrapper, hdlHash } from './verilog';
-import { layout } from '../machine/state';
-import { setStatus } from '../ui/editor';
-import { byId } from '../ui/dom';
+
 import { errorMessage } from '../errors';
 export const HDL_YOSYS_VERSION = '0.68.1207';
 // The CDN first, then the vendored copy beside the page. The bundle
@@ -52,7 +55,8 @@ export async function loadYosysEngine() {
     for (const url of HDL_YOSYS_SOURCES) {
       try {
         hdlLog('Loading Yosys ' + HDL_YOSYS_VERSION + ' from ' + url, 'sys');
-        const mod: { runYosys?: RunYosys } = await import(/* webpackIgnore: true */ url);
+        const moduleUrl = new URL(url, location.href).href;
+        const mod: { runYosys?: RunYosys } = await import(/* webpackIgnore: true */ moduleUrl);
         if (typeof mod.runYosys !== 'function')
           throw new Error('The Yosys bundle did not export runYosys.');
         const run = mod.runYosys;
@@ -161,7 +165,7 @@ export async function hdlNetlistBinary() {
   const wrapper = hdlFindWrapper();
   if (!wrapper) throw new Error('No Wrapper among the sources.');
   const tb = hdlBuildTestbench({ regBankPath: null });
-  const gen = (byId<HTMLSelectElement>('hdlGeneration') || {}).value || '2005';
+  const gen = hdlConfig.generation || '2005';
   const key = hdlHash(gen + '|' + netlist + '|' + wrapper.src + '|' + tb);
   if (hdlNetlistVvp && hdlNetlistVvp.key === key) return hdlNetlistVvp.vvp;
 
@@ -219,7 +223,7 @@ export async function hdlPostSynthCheck(rtlOut: string | null, budget: number, t
   if (at < 0) {
     hdlLog('Post-synthesis check: the netlist matches your RTL over ' +
       a.length + ' recorded events (' + ms.toFixed(0) + ' ms).', 'sys');
-    setStatus('Synthesised netlist matches the RTL', 'success');
+    hdlHost.setStatus('Synthesised netlist matches the RTL', 'success');
     return { ok: true, events: a.length };
   }
   hdlLog('Post-synthesis check: the netlist DIVERGES from your RTL.', 'err');
@@ -229,6 +233,6 @@ export async function hdlPostSynthCheck(rtlOut: string | null, budget: number, t
   hdlLog('This is where the design behaves differently once synthesised - ' +
     'usually an inferred latch, an incomplete sensitivity list, or a race ' +
     'between blocking assignments. Check the synthesis lint above.', 'warn');
-  setStatus('Synthesised netlist diverges from the RTL', 'error');
+  hdlHost.setStatus('Synthesised netlist diverges from the RTL', 'error');
   return { ok: false, at: at, rtl: a[at], netlist: b[at] };
 }

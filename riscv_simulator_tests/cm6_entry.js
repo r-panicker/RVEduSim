@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 import * as state from '@codemirror/state';
 import * as view from '@codemirror/view';
 import * as language from '@codemirror/language';

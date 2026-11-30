@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // One FP register file, 64 bits a register, as RV32D has: an F instruction
 // reads and writes the low half of the same f register a D instruction sees
 // whole. A single is stored NaN-boxed (upper half all ones), and a single

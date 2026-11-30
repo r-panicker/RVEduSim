@@ -1,4 +1,13 @@
+/* SPDX-FileCopyrightText: Rajesh Panicker
+ * SPDX-License-Identifier: CC-BY-NC-SA-4.0 */
+
 /* Console */
+.console-notice {
+  color: #a6adc8;
+  font-size: 11px;
+  padding: 4px 8px;
+}
+.console-notice button { margin-left: 8px; }
 .console {
   background: #11111b;
   padding: 8px 10px;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // Memory as the program sees it: sparse pages of RAM, and the window of
 // memory-mapped registers above mmioBase, whose reads and writes go to the
 // peripheral models. Writes are journalled while a step is being recorded,

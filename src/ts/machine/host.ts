@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // What the machine needs from the page around it: somewhere to write
 // messages, and to be told when what the panels show has changed. The page
 // installs these when it boots (setMachineHost); until then they do

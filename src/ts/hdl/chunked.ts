@@ -1,56 +1,57 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+import { hdlHost } from './host';
 // Runs with Icarus, in chunks, and the Run, Resume, Step and Back actions
 // that move through the recording in HDL mode.
 
+import { cpuHz, fmtHz } from '../machine/clock';
+import { board, clock, cpu, run, uart } from '../machine/state';
 import { hdlTimelineDiff } from './checkpoints';
 import { hdlCompareWithJs, hdlLooksPipelined } from './compare';
-import { HDL_MAX_CYCLES, hdlClearConsole, hdlLog, hdlStatus } from './engine';
+import { HDL_MAX_CYCLES, hdlClearConsole, hdlLog, hdlStatus, hdlStopWorker } from './engine';
 import { hdlLiveCapable, hdlRunLive } from './live';
 import { hdlBreakAt, hdlStartTrace, hdlWithBusy } from './run';
 import { hdlApplyPer, hdlCurrentCycle, hdlPreShown, hdlSeek } from './seek';
-import { hdlActivity, hdlConfig, hdlRec, type HdlTrace, hdlRecording, type HdlPlayback } from './state';
+import { HDL_STEP_CYCLES, hdlActivity, hdlConfig, hdlIsActive, hdlRec, hdlRecording, type HdlPlayback, type HdlTrace } from './state';
 import { hdlModeLabel } from './synthesis';
 import { hdlBuildTrace, hdlRunSummary } from './trace';
-import { RT_FOLLOW_HZ, cpuHz, fmtHz } from '../machine/clock';
-import { board, clock, cpu, run, uart } from '../machine/state';
-import { setStatus } from '../ui/editor';
-import { sourceLineForPc, updateStats } from '../ui/execution';
-import { renderUartTerminal, updateOledCanvas, updatePeripherals } from '../ui/peripherals';
-import { updateToolbarButtonStates } from '../ui/run-control';
-import { updateWaveView, waveRevealForRun } from '../ui/waveform';
 
-// vvp takes no input while it runs, so Run records in chunks of about
-// HDL_CHUNK_MS of simulation, each from the checkpoint at the end of the
+// vvp takes no input while it runs, so Run adapts its chunks to target
+// HDL_CHUNK_MS of processing time, each from the checkpoint at the end of the
 // last, and the page follows each as it arrives: flat out to its end, at
 // Real time paced to the clock, with the simulation held at most two
 // chunks ahead. An input moved meanwhile goes on the timeline at the cycle
 // shown and the recording is replayed from there before the next chunk,
-// as when paused; Pause and breakpoints take effect between chunks. The
-// post-synthesis check compares one whole run from reset, so with it on a
-// Run is recorded in one go.
-export const HDL_CHUNK_MS = 300;
+// as when paused; Pause cancels the current chunk and breakpoints stop
+// before their instruction. The post-synthesis check compares one whole
+// run from reset, so with it on a Run is recorded in one go.
+export const HDL_CHUNK_MS = 250;
 
 export function hdlChunkedStop() {
   if (!hdlActivity.chunked) return false;
   hdlActivity.chunked.stop = true;
   hdlStopPlay();
+  hdlStopWorker();
   hdlStatus('pausing...', 'busy');
   return true;
 }
 
 export async function hdlRunChunked() {
   return hdlWithBusy(async () => {
+    const epoch = hdlRec.epoch;
     const resume = !!hdlRec.trace && (hdlConfig.traceEnabled || !hdlRec.trace.steps.length);
     const report = (stop: string, t: HdlTrace) => {
       if (stop === 'breakpoint') {
         hdlStatus('stopped at a breakpoint - line ' + run.currentLine, 'ok');
-        setStatus('HDL (' + hdlModeLabel() + ') stopped at breakpoint (line ' +
+        hdlHost.setStatus('HDL (' + hdlModeLabel() + ') stopped at breakpoint (line ' +
           run.currentLine + ', instruction ' + hdlRec.idx + ')', 'warn');
       } else if (stop === 'paused') {
         hdlStatus('paused at cycle ' + hdlCurrentCycle().toLocaleString(), 'ok');
-        setStatus('HDL paused - ' + hdlRunSummary(t, t.budget) + ' recorded', 'info');
+        hdlHost.setStatus('HDL paused - ' + hdlRunSummary(t, t.budget) + ' recorded', 'info');
       } else {
         hdlStatus('done - ' + t.budget.toLocaleString() + ' cycles, LED=0x' + board.leds.toString(16).padStart(2, '0'), 'ok');
-        setStatus('HDL ' + hdlModeLabel() + ' run finished - ' + hdlRunSummary(t, t.budget), 'success');
+        hdlHost.setStatus('HDL ' + hdlModeLabel() + ' run finished - ' + hdlRunSummary(t, t.budget), 'success');
       }
     };
     if (resume) {
@@ -68,20 +69,21 @@ export async function hdlRunChunked() {
       return hdlRec.trace;
     }
     const chunk = hdlActivity.chunked = { stop: false };
-    updateToolbarButtonStates();
+    hdlHost.updateToolbarButtonStates();
     const noise = /\$readmemh\(AA_(IROM|DMEM)\.mem\): Not enough words/;
     const said = (t: HdlTrace) => {
       const text = String(t.newOutput || '').split('\n').filter(l => l.trim() && !noise.test(l)).join('\n');
       if (text) hdlLog(text, 'out');
     };
     let size = 1000, first = !resume, stop = 'end', preApplied = resume ? hdlRecording().pre.length : 0;
-    const wall0 = performance.now(), cyc0 = resume ? hdlCurrentCycle() : 0;
+    let wall0 = performance.now();
+    const cyc0 = resume ? hdlCurrentCycle() : 0;
     // Without the trace, Real time holds what is shown to the paced clock:
     // each event, and the PC, is applied as the clock reaches it, and a
     // chunk is about HDL_CHUNK_MS of the clock, so the recording stays
     // close ahead.
     const paced = clock.pace === 'real' && !hdlConfig.traceEnabled;
-    const cap = (n: number) => paced ? Math.min(n, Math.max(1, Math.round(cpuHz() * HDL_CHUNK_MS / 1000))) : n;
+    const cap = (n: number) => clock.pace === 'real' ? Math.min(n, Math.max(1, Math.round(cpuHz() * HDL_CHUNK_MS / 1000))) : n;
     size = cap(size);
     const showPaced = () => {
       const t = hdlRec.trace;
@@ -92,12 +94,12 @@ export async function hdlRunChunked() {
       preApplied = n;
       cpu.totalCycles = hdlCurrentCycle();
       if (n > from) {
-        renderUartTerminal();
-        updatePeripherals();
-        if (typeof updateOledCanvas === 'function') updateOledCanvas();
-        updateWaveView();
+        hdlHost.renderUartTerminal();
+        hdlHost.updatePeripherals();
+        hdlHost.updateOledCanvas();
+        hdlHost.updateWaveView();
       }
-      updateStats();
+      hdlHost.updateStats();
     };
     if (paced) hdlActivity.paced = { cyc: cyc0, applied: preApplied };
     const pacer = paced ? setInterval(showPaced, 50) : null;
@@ -106,7 +108,7 @@ export async function hdlRunChunked() {
     const follow = (t: HdlTrace, replayed: boolean) => {
       if (t.steps.length) {
         if (clock.pace === 'real') hdlPlayTo(t.steps.length);
-        else hdlSeek(t.steps.length, true, true);
+        else hdlSeek(t.steps.length, true);
         return;
       }
       // Unless +PCLOG reports it as it changes, the PC is known only
@@ -121,11 +123,11 @@ export async function hdlRunChunked() {
       for (let i = preApplied; i < t.pre.length; i++) hdlApplyPer(t.pre[i][0], t.pre[i][1]);
       preApplied = t.pre.length;
       cpu.totalCycles = t.budget;
-      renderUartTerminal();
-      updatePeripherals();
-      if (typeof updateOledCanvas === 'function') updateOledCanvas();
-      updateWaveView();
-      updateStats();
+      hdlHost.renderUartTerminal();
+      hdlHost.updatePeripherals();
+      hdlHost.updateOledCanvas();
+      hdlHost.updateWaveView();
+      hdlHost.updateStats();
     };
     let hit = -1;
     try {
@@ -144,7 +146,13 @@ export async function hdlRunChunked() {
           continue;
         }
         const at = first ? 0 : hdlRecording().budget;
-        if (at >= end) break;
+        if (at >= end) {
+          if (hdlActivity.play || (hdlActivity.paced && hdlActivity.paced.cyc < end)) {
+            await new Promise(r => setTimeout(r, 16));
+            continue;
+          }
+          break;
+        }
         if (clock.pace === 'real' && !first) {
           const shown = hdlRecording().steps.length ? hdlCurrentCycle()
             : cyc0 + (performance.now() - wall0) / 1000 * cpuHz();
@@ -159,6 +167,8 @@ export async function hdlRunChunked() {
         size = cap(Math.max(200, Math.min(200000, Math.round((target - at) * HDL_CHUNK_MS / Math.max(1, performance.now() - t0)))));
         if (first) {
           first = false;
+          // The paced clock starts with the run, not with the compile before it.
+          wall0 = performance.now();
           if (clock.pace === 'real') { hdlSeek(0); if (hdlActivity.paced) preApplied = hdlActivity.paced.applied; }
         }
         else said(t);
@@ -168,18 +178,21 @@ export async function hdlRunChunked() {
         hdlStatus('running - cycle ' + (hdlActivity.paced ? hdlCurrentCycle() : t.budget).toLocaleString() + ' of ' + end.toLocaleString() +
           (clock.pace === 'real' ? ', paced to ' + fmtHz(cpuHz()) : ''), 'busy');
       }
-      // The last chunk is recorded before the clock shown reaches it.
-      if (stop === 'end' && hdlActivity.paced) {
-        while (!chunk.stop && hdlRec.trace && hdlActivity.paced.cyc < hdlRec.trace.budget) await new Promise(r => setTimeout(r, 50));
-        if (chunk.stop) stop = 'paused';
-      }
+    } catch (e) {
+      if (!chunk.stop || !(e as { cancelled?: boolean }).cancelled) throw e;
+      stop = 'paused';
     } finally {
       if (pacer) clearInterval(pacer);
       if (paced) hdlActivity.paced = null;
       if (hdlActivity.chunked === chunk) hdlActivity.chunked = null;
     }
+    if (epoch !== hdlRec.epoch) return null;
     const t = hdlRec.trace;
-    if (!t) return null;
+    if (!t) {
+      hdlStatus('paused before the first chunk completed', 'ok');
+      hdlHost.setStatus('HDL paused', 'info');
+      return null;
+    }
     if (!resume) {
       hdlLog('--- ' + hdlRunSummary(t, t.budget) + ', ' + uart.txBytes.length + ' UART bytes out ---', 'sys');
       if (hdlLooksPipelined(t))
@@ -190,7 +203,7 @@ export async function hdlRunChunked() {
     if (stop === 'paused') { hdlSeek(hdlRec.idx); report('paused', t); }
     else hdlPlayTo(stop === 'breakpoint' ? hit : t.steps.length, () => report(stop, t));
     if (hdlConfig.compareEnabled) await hdlCompareWithJs();
-    waveRevealForRun();
+    hdlHost.waveRevealForRun();
     return t;
   });
 }
@@ -206,11 +219,11 @@ export async function runHdlSimulation() {
       await hdlResumeRun((r) => {
         if (r.stop === 'breakpoint') {
           hdlStatus('stopped at a breakpoint - line ' + run.currentLine, 'ok');
-          setStatus('HDL (' + hdlModeLabel() + ') stopped at breakpoint (line ' +
+          hdlHost.setStatus('HDL (' + hdlModeLabel() + ') stopped at breakpoint (line ' +
             run.currentLine + ', instruction ' + hdlRec.idx + ')', 'warn');
         } else {
           hdlStatus('at the end of ' + hdlRecording().budget + ' recorded cycles', 'ok');
-          setStatus('HDL (' + hdlModeLabel() + ') ran ' + r.ran +
+          hdlHost.setStatus('HDL (' + hdlModeLabel() + ') ran ' + r.ran +
             ' more instructions - end of the ' + hdlRecording().budget +
             '-cycle recording', 'success');
         }
@@ -234,26 +247,24 @@ export async function runHdlSimulation() {
           'registers, memory, peripherals and the cross-check are unaffected.', 'warn');
       if (hit >= 0) {
         hdlStatus('stopped at a breakpoint - line ' + run.currentLine, 'ok');
-        setStatus('HDL (' + hdlModeLabel() + ') stopped at breakpoint (line ' +
+        hdlHost.setStatus('HDL (' + hdlModeLabel() + ') stopped at breakpoint (line ' +
           run.currentLine + ', instruction ' + hit + ')', 'warn');
       } else {
         hdlStatus('done - ' + t.budget + ' cycles, LED=0x' +
           board.leds.toString(16).padStart(2, '0'), 'ok');
-        setStatus('HDL ' + hdlModeLabel() + ' run finished - ' + hdlRunSummary(t, t.budget), 'success');
+        hdlHost.setStatus('HDL ' + hdlModeLabel() + ' run finished - ' + hdlRunSummary(t, t.budget), 'success');
       }
     });
     if (hdlConfig.compareEnabled) await hdlCompareWithJs();
-    waveRevealForRun();
+    hdlHost.waveRevealForRun();
     return t;
   });
 }
 
 // Running or stepping off the end of the recording simply records more of
 // the run. Resume adds one Cycles-worth at a time, which is what makes
-// "run for another N cycles" mean something; stepping off the end grows
-// geometrically instead, so a long program does not re-simulate on every
-// step. The Cycles field itself is never rewritten - it stays the
-// increment the user chose.
+// "run for another N cycles" mean something; stepping off the end records
+// only a small lookahead. The Cycles field stays the increment the user chose.
 export async function hdlGrowTrace(target: number) {
   const cap = hdlConfig.simulator === 'verilator' ? Infinity : HDL_MAX_CYCLES;
   const grown = Math.min(cap, Math.max(target, hdlRecording().budget + 1));
@@ -286,8 +297,8 @@ export function hdlStopPlay() {
   if (!hdlActivity.play) return false;
   if (hdlActivity.play.timer !== null) clearTimeout(hdlActivity.play.timer);
   hdlActivity.play = null;
-  updateToolbarButtonStates();
-  updateStats();
+  hdlHost.updateToolbarButtonStates();
+  hdlHost.updateStats();
   return true;
 }
 export function hdlPlayTo(to: number, done?: () => void) {
@@ -302,7 +313,7 @@ export function hdlPlayTo(to: number, done?: () => void) {
     const want = play.cyc0 + elapsed / 1000 * hz;
     let k = hdlRec.idx;
     while (k < to && hdlStepCycle(k + 1) <= want) k++;
-    if (k !== hdlRec.idx) hdlSeek(k, true, hz > RT_FOLLOW_HZ);
+    if (k !== hdlRec.idx) hdlSeek(k, true);
     if (k >= to) {
       hdlActivity.play = null;
       hdlSeek(k);
@@ -312,7 +323,7 @@ export function hdlPlayTo(to: number, done?: () => void) {
     const next = (hdlStepCycle(k + 1) - play.cyc0) / hz * 1000 - elapsed;
     play.timer = setTimeout(frame, Math.max(16, Math.min(100, next)));
   };
-  updateToolbarButtonStates();
+  hdlHost.updateToolbarButtonStates();
   frame();
 }
 
@@ -337,11 +348,11 @@ export async function hdlResumeRun(done?: (r: { stop: string; ran: number }) => 
 export function hdlStatementTarget(from: number) {
   const steps = hdlRecording().steps;
   if (!run.statementStepping || from >= steps.length) return from + 1;
-  const startLine = sourceLineForPc(steps[from].pc);
+  const startLine = hdlHost.sourceLineForPc(steps[from].pc);
   if (!(startLine > 0)) return from + 1;
   let k = from + 1;
   while (k < steps.length && k - from < 10000) {
-    const line = sourceLineForPc(steps[k].pc);
+    const line = hdlHost.sourceLineForPc(steps[k].pc);
     if (line !== startLine || (run.breakpoints && run.breakpoints.has(line))) break;
     k++;
   }
@@ -354,34 +365,34 @@ export function hdlStatementBackTarget(from: number) {
   if (from <= 0) return 0;
   let k = from - 1;
   if (!run.statementStepping) return k;
-  const line = sourceLineForPc(steps[k].pc);
+  const line = hdlHost.sourceLineForPc(steps[k].pc);
   if (!(line > 0)) return k;
-  while (k > 0 && sourceLineForPc(steps[k - 1].pc) === line) k--;
+  while (k > 0 && hdlHost.sourceLineForPc(steps[k - 1].pc) === line) k--;
   return k;
 }
 
 export async function hdlStepOnce() {
+  if (hdlIsActive()) return null;
   // Without the architectural trace there is no recording to move
   // through, so say that rather than silently doing nothing.
   if (!hdlConfig.traceEnabled) {
     hdlLog('Stepping needs the architectural trace. Tick "Record the architectural ' +
       'trace" under Settings > Simulation.', 'warn');
-    setStatus('HDL stepping needs the Trace option', 'warn');
+    hdlHost.setStatus('HDL stepping needs the Trace option', 'warn');
     return null;
   }
   return hdlWithBusy(async () => {
     if (!hdlRec.trace) {
       // A first Step needs a recording to step through, not a whole
       // run's worth, which would take seconds to a minute to record.
-      const t = await hdlStartTrace(Math.min(hdlConfig.cycleBudget, hdlConfig.simulator === 'verilator' ? 100000 : 2000));
+      const t = await hdlStartTrace(Math.min(hdlConfig.cycleBudget, HDL_STEP_CYCLES));
       if (!t) return null;
       hdlSeek(0);
-      setStatus('HDL stepped to line ' + (run.currentLine > 0 ? run.currentLine : '?'), 'info');
-      return t;
     }
+    if (!hdlRec.trace) return null;
     if (hdlRec.idx >= hdlRec.trace.steps.length) {
-      if (!(await hdlGrowTrace(Math.max(hdlRec.trace.budget * 4, 1000)))) {
-        setStatus('End of the recorded HDL trace', 'info');
+      if (!(await hdlGrowTrace(hdlRec.trace.budget + HDL_STEP_CYCLES))) {
+        hdlHost.setStatus('End of the recorded HDL trace', 'info');
         return null;
       }
     }
@@ -389,7 +400,7 @@ export async function hdlStepOnce() {
     hdlSeek(hdlStatementTarget(from));
     const covered = hdlRec.idx - from;
     const where = 'line ' + (run.currentLine > 0 ? run.currentLine : '?');
-    setStatus(covered > 1
+    hdlHost.setStatus(covered > 1
       ? 'HDL statement step \u2014 ' + covered + ' instructions, now at ' + where
       : 'HDL stepped to ' + where, 'info');
     return hdlRec.trace;
@@ -397,10 +408,11 @@ export async function hdlStepOnce() {
 }
 
 export function hdlStepBack() {
+  if (hdlIsActive()) return;
   if (!hdlRec.trace || hdlRec.idx <= 0) {
-    setStatus('Already at the start of the HDL trace', 'info');
+    hdlHost.setStatus('Already at the start of the HDL trace', 'info');
     return;
   }
   hdlSeek(hdlStatementBackTarget(hdlRec.idx));
-  setStatus('HDL stepped back to line ' + (run.currentLine > 0 ? run.currentLine : '?'), 'info');
+  hdlHost.setStatus('HDL stepped back to line ' + (run.currentLine > 0 ? run.currentLine : '?'), 'info');
 }

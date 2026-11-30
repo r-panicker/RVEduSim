@@ -1,4 +1,7 @@
-// The board's CPU clock: the top level module for synthesis divides 100 MHz
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+// CPU clock: the reference RTL's top-level module divides a 100 MHz input
 // by 2^CLK_DIV_BITS.
 
 import { clock } from './state';

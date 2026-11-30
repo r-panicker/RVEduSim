@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Rajesh Panicker
+# SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 # RARS Syscalls Demonstration (print_int, print_string, print_hex, print_char, exit)
 # ⚠ ecall is a simulator convenience — real hardware needs trap support in the processor AND an OS/ISR to service it, and the CG3207 Wrapper has neither. Use the MMIO peripherals for real I/O.
 

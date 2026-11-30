@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 const fs = require('fs');
 const path = require('path');
 const { installExamplesFetch } = require('./examples_fetch');
@@ -12,10 +15,9 @@ const dom = new JSDOM(html, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -45,22 +47,22 @@ setTimeout(async () => {
   try {
     // Test Fibonacci program execution
     console.log('Testing Fibonacci calculation...');
-    await win.loadExample('fib');
-    console.log('Editor value after loadExample length:', win.editor.value.length);
-    const mc = win.assembleOnly();
+    await win.rvsimTest.loadExample('fib');
+    console.log('Editor value after loadExample length:', win.rvsimTest.editor.value.length);
+    const mc = win.rvsimTest.assembleOnly();
     console.log('assembleOnly returned mc length:', mc ? mc.length : 'null');
-    console.log('window.program.machineCode length:', win.program.machineCode.length);
+    console.log('window.program.machineCode length:', win.rvsimTest.program.machineCode.length);
 
     let steps = 0;
     for (let i = 0; i < 60; i++) {
-      win.stepOnce();
+      win.rvsimTest.stepOnce();
       steps++;
-      if (win.cpu.regs[2] === 55) break;
+      if (win.rvsimTest.cpu.regs[2] === 55) break;
     }
 
-    console.log(`Executed ${steps} steps. Fibonacci result in x2 =`, win.cpu.regs[2]);
-    if (win.cpu.regs[2] !== 55) {
-      throw new Error(`Expected fib(10) = 55, got ${win.cpu.regs[2]}`);
+    console.log(`Executed ${steps} steps. Fibonacci result in x2 =`, win.rvsimTest.cpu.regs[2]);
+    if (win.rvsimTest.cpu.regs[2] !== 55) {
+      throw new Error(`Expected fib(10) = 55, got ${win.rvsimTest.cpu.regs[2]}`);
     }
 
     console.log('\n=======================================');

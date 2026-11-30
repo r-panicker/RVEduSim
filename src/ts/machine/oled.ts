@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // The Pmod OLED as the Wrapper drives it: 96x64 pixels in two frame pages,
 // the column and row registers with their auto-advance modes, the colour
 // formats, and presenting a page.
@@ -42,7 +45,7 @@ export function oledPresent() {
   host.oledChanged();
 }
 
-// The board makes a present take time: it waits up to a whole frame for the
+// The reference OLED controller waits up to a whole frame for the
 // scanout to reach a boundary, then 12288 clocks to copy the shown page
 // back. Pixels written before the boundary land in the page about to be
 // shown, and pixels written during the copy are discarded outright - the
@@ -56,8 +59,8 @@ export function oledNotePixelWrite() {
   if (memory.panelEdit || !oled.swapUnpolled || oled.raceWarned) return;
   oled.raceWarned = true;
   host.log('OLED: pixels were written after a present, with no read of OLED_STATUS ' +
-      'in between. That works here, where a present lands at once. On the board ' +
-      'it waits up to a frame (15.73 ms) for the scanout boundary - ' +
+      'in between. That works here, where a present lands at once. The reference ' +
+      'OLED controller waits up to a frame (15.73 ms) for the scanout boundary - ' +
       Math.round(cpuHz() * 0.01572864).toLocaleString('en-US') + ' cycles at the ' +
       'current clock - and then ' + Math.round(cpuHz() * 122.88e-6).toLocaleString('en-US') +
       ' more to copy the page back. ' +

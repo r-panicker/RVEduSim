@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+import { hdlHost } from './host';
 // Live runs with Verilator, in the desktop app.
 // The model keeps running until Pause, a breakpoint or the cycle limit,
 // taking inputs as they change. Its records stream into the recording,
@@ -8,24 +12,17 @@
 // there it takes no input and runs at full speed, and what follows joins
 // onto the recording.
 
+import { cpuHz, fmtHz } from '../machine/clock';
+import { board, clock, cpu, run } from '../machine/state';
 import { HDL_CK_VERIFY, HDL_VL_CK_EVERY, type HdlCheckpoint, hdlCheckFrom, hdlJoinCheck, hdlJoinSplit, hdlRecordList, hdlShiftVcd, hdlVcdFromBytes, hdlVlCkFailed, hdlVlCkMerge, hdlVlCkPick } from './checkpoints';
 import { hdlCompareWithJs } from './compare';
 import { hdlRxFile, hdlStimFile, hdlSyncRx } from './compile';
-import { HDL_LIVE_PRE_KEEP, HDL_LIVE_VCD_MAX, HDL_RUN_KEEP, HDL_VCD_WINDOW, type HdlToolFiles, hdlClearConsole, hdlDecodeCk, hdlDecodeRun, hdlLog, hdlNativeJobs, hdlRunModel, hdlStatus, hdlBridge } from './engine';
+import { HDL_LIVE_PRE_KEEP, HDL_LIVE_VCD_MAX, HDL_RUN_KEEP, HDL_VCD_WINDOW, type HdlToolFiles, hdlBridge, hdlClearConsole, hdlDecodeCk, hdlDecodeRun, hdlLog, hdlNativeJob, hdlRunModel, hdlStatus } from './engine';
 import { hdlBreakAt, hdlCaptureBaseInputs, hdlWithBusy } from './run';
 import { hdlApplyPer, hdlCaptureBase, hdlCutTrace, hdlSeek, hdlTrimTrace } from './seek';
-import { hdlReadFolder } from './sources';
 import { hdlActivity, hdlBuild, hdlCheckpoints, hdlConfig, hdlRec } from './state';
 import { hdlPlusargs, hdlPrepareRun, hdlRunSummary, hdlTraceParser } from './trace';
 import { hdlHash } from './verilog';
-import { RT_FOLLOW_HZ, cpuHz, fmtHz } from '../machine/clock';
-import { board, clock, cpu, run } from '../machine/state';
-import { onClockChange } from '../ui/clock-controls';
-import { setStatus } from '../ui/editor';
-import { refreshDownloadMenu, updateStats } from '../ui/execution';
-import { renderUartTerminal, updateOledCanvas, updatePeripherals } from '../ui/peripherals';
-import { updateToolbarButtonStates } from '../ui/run-control';
-import { updateWaveView, waveRevealForRun } from '../ui/waveform';
 
 // A live run: the job id of the model running, the parser its output
 // feeds, the cycle it joins on (from), where it is to stop (stopAt, -1 for
@@ -72,12 +69,11 @@ export async function hdlRunLive() {
       if (hit >= 0) {
         hdlSeek(hit);
         hdlStatus('stopped at a breakpoint - line ' + run.currentLine, 'ok');
-        setStatus('HDL stopped at breakpoint (line ' + run.currentLine + ', instruction ' + hit + ')', 'warn');
+        hdlHost.setStatus('HDL stopped at breakpoint (line ' + run.currentLine + ', instruction ' + hit + ')', 'warn');
         return hdlRec.trace;
       }
     } else {
       hdlClearConsole();
-      await hdlReadFolder();
       hdlRec.stim = [];
       hdlRec.rx = [];
       hdlRec.idx = 0;
@@ -123,12 +119,11 @@ export async function hdlRunLive() {
     }
     const live: HdlLiveRun = hdlActivity.live = { id: 0, parser, from, stopAt: -1, stopSent: false, checked: resume ? t.steps.length : 0,
                              preApplied: resume ? t.pre.length : 0, ck: null, split: null, over: [], held: [], ckFailed: false };
-    updateToolbarButtonStates();
+    hdlHost.updateToolbarButtonStates();
     // A run from a checkpoint holds back what it prints until the stretch
     // before `from` has been checked against the recording.
     const launch = (c: HdlCheckpoint | null): Promise<{ cancelled?: boolean; files: Record<string, Uint8Array> }> => {
       const id = live.id = ++hdlActivity.jobSeq;
-      hdlNativeJobs.add(id);
       const p = plus.concat('+TRACEFROM=' + (c ? c.k : from), ckOn() ? ['+CKEVERY=' + HDL_VL_CK_EVERY] : []);
       const f: HdlToolFiles = Object.assign({}, files);
       if (c) {
@@ -140,9 +135,9 @@ export async function hdlRunLive() {
       live.split = c ? hdlJoinSplit(from) : null;
       live.over = [];
       live.held = [];
-      const run = hdlBridge().vlLive(id, compiled.model, f, p, { keep: HDL_RUN_KEEP.source });
+      const run = hdlNativeJob(id, hdlBridge().vlLive(id, compiled.model, f, p, { keep: HDL_RUN_KEEP.source }));
       if (live.stopSent) hdlLiveSend('stop');
-      return run.finally(() => hdlNativeJobs.delete(id));
+      return run;
     };
     const check = live.check = () => {
       const ok = hdlJoinCheck(oldRecs, live.over.join(''), checkLo, from - 2);
@@ -180,7 +175,7 @@ export async function hdlRunLive() {
       const hz = hdlLiveHz();
       const nowCyc = steps.length ? steps[steps.length - 1].cyc : (t.lastCyc || from);
       if (target > hdlRec.idx) {
-        hdlSeek(target, true, !(hz && hz <= RT_FOLLOW_HZ));
+        hdlSeek(target, true);
       } else if (!steps.length) {
         // No architectural trace: nothing but peripheral events, applied as
         // they arrive and, past HDL_LIVE_PRE_KEEP, folded into a snapshot.
@@ -193,13 +188,13 @@ export async function hdlRunLive() {
             t.preAcks = 0;
             live.preApplied = 0;
           }
-          renderUartTerminal();
-          updatePeripherals();
-          if (typeof updateOledCanvas === 'function') updateOledCanvas();
-          updateWaveView();
+          hdlHost.renderUartTerminal();
+          hdlHost.updatePeripherals();
+          hdlHost.updateOledCanvas();
+          hdlHost.updateWaveView();
         }
         cpu.totalCycles = nowCyc;
-        updateStats();
+        hdlHost.updateStats();
       }
       // The fraction of real time reached, measured as the JS engine does.
       const nowWall = performance.now();
@@ -208,7 +203,7 @@ export async function hdlRunLive() {
       else if (nowWall - rtWall >= Math.max(500, 50000 / hz)) {
         clock.rtRatio = Math.min(1, (nowCyc - rtCyc) / ((nowWall - rtWall) / 1000 * hz));
         rtWall = nowWall; rtCyc = nowCyc;
-        updateStats();
+        hdlHost.updateStats();
       }
       if (!live.stopSent) {
         const cyc = nowCyc;
@@ -233,7 +228,7 @@ export async function hdlRunLive() {
             return;
           }
           hdlBuild.lastVcd = hdlShiftVcd(hdlVcdFromBytes(b.data), live.ck ? live.ck.k : 0);
-          updateWaveView();
+          hdlHost.updateWaveView();
         }, () => { waveBusy = false; });
       }
     };
@@ -305,21 +300,21 @@ export async function hdlRunLive() {
       hdlBuild.lastVcd = s.vcd || null;
       t.vcdScope = hdlConfig.waveTop ? 'top' : 'all';
     }
-    refreshDownloadMenu();
+    hdlHost.refreshDownloadMenu();
 
     hdlSeek(live.stopAt >= 0 ? live.stopAt : t.steps.length);
     if (live.stopAt >= 0) {
       hdlStatus('stopped at a breakpoint - line ' + run.currentLine, 'ok');
-      setStatus('HDL stopped at breakpoint (line ' + run.currentLine + ', instruction ' + live.stopAt + ')', 'warn');
+      hdlHost.setStatus('HDL stopped at breakpoint (line ' + run.currentLine + ', instruction ' + live.stopAt + ')', 'warn');
     } else if (live.stopSent) {
       hdlStatus('paused at cycle ' + t.budget.toLocaleString(), 'ok');
-      setStatus('HDL paused - ' + hdlRunSummary(t, t.budget), 'info');
+      hdlHost.setStatus('HDL paused - ' + hdlRunSummary(t, t.budget), 'info');
     } else {
       hdlStatus('done - ' + t.budget.toLocaleString() + ' cycles, LED=0x' + board.leds.toString(16).padStart(2, '0'), 'ok');
-      setStatus('HDL live run finished - ' + hdlRunSummary(t, t.budget), 'success');
+      hdlHost.setStatus('HDL live run finished - ' + hdlRunSummary(t, t.budget), 'success');
     }
     if (hdlConfig.compareEnabled) await hdlCompareWithJs();
-    waveRevealForRun();
+    hdlHost.waveRevealForRun();
     return t;
   });
 }
@@ -337,5 +332,5 @@ export function onLiveLoad() {
       if (s.seen >= live.from + 2) live.check?.();
     });
   }
-  onClockChange(() => hdlLiveSend('hz ' + hdlLiveHz()));
+  hdlHost.onClockChange(() => hdlLiveSend('hz ' + hdlLiveHz()));
 }

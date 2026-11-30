@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // The 5-stage pipeline: Fetch, Decode, Execute, Memory and Writeback, with
 // the D, E, M and W registers between them and a hazard unit that forwards,
 // stalls and flushes. Values really travel through the stage registers and

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // Godbolt output for the built-in C examples, captured once so the suites do
 // not need the network.
 //
@@ -38,12 +41,12 @@ const CACHE = {
 
 function installGodboltCache(win) {
   win.__mockGodboltResponse = (source) => {
-    const wanted = String(source == null ? '' : source).trim();
+    const wanted = String(source == null ? '' : source).replace(/\r\n?/g, '\n').trim();
     let files;
     try { files = fs.readdirSync(C_EXAMPLES_DIR).filter(f => f.endsWith('.c')); }
     catch (e) { return null; }
     for (const file of files) {
-      const content = fs.readFileSync(path.join(C_EXAMPLES_DIR, file), 'utf8').trim();
+      const content = fs.readFileSync(path.join(C_EXAMPLES_DIR, file), 'utf8').replace(/\r\n?/g, '\n').trim();
       if (content === wanted) return CACHE[file] || null;
     }
     return null;

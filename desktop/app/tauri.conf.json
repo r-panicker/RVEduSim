@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "RVEduSim",
+  "version": "2026.1130.1747",
+  "identifier": "io.github.r-panicker.rvedusim",
+  "build": {
+    "frontendDist": "../web",
+    "beforeBuildCommand": {
+      "script": "npm run desktop:stage",
+      "cwd": ".."
+    }
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "license": "CC-BY-NC-SA-4.0",
+    "licenseFile": "../../LICENSE",
+    "targets": "all",
+    "category": "Education",
+    "shortDescription": "RISC-V functional and HDL simulator",
+    "longDescription": "A RISC-V simulator for teaching computer architecture: an assembler and C compiler front end, single-cycle, multi-cycle and pipelined datapath views, and HDL simulation of your own processor with Icarus Verilog or Verilator.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "publisher": "Rajesh Panicker",
+    "homepage": "https://github.com/r-panicker/RVEduSim",
+    "copyright": "Copyright (c) Rajesh Panicker. CC BY-NC-SA 4.0."
+  }
+}

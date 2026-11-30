@@ -1,5 +1,8 @@
-import type { EditorView } from '@codemirror/view';
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 import type { Compartment } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
 // The editor's state that other parts of the page read and set: the
 // language, the file, the CodeMirror instance, and Find & Replace.
 
@@ -12,6 +15,10 @@ export const editorState = {
   exampleLoadToken: 0,
   cm: null as EditorView | null,        // the CodeMirror EditorView
   languageCompartment: null as Compartment | null, // swaps the language mode without rebuilding the editor
+  // The help shown on hovering a word (an instruction's format, a register,
+  // a label) and while typing an instruction's operands; a setting.
+  hints: true,
+  hintsCompartment: null as Compartment | null,
   find: {
     matches: [] as { start: number; end: number }[],
     activeIndex: -1,

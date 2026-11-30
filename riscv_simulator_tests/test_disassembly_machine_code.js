@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // test_disassembly_machine_code.js
 // Verification of the Disassembly Machine-code column rendering:
 //   - Byte mode  → bytes shown separately (space-separated) in memory order
@@ -23,7 +26,7 @@ const dom = new JSDOM(html, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true;
+    window.__RVSIM_EXTERNAL_CM6 = true;
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -60,10 +63,10 @@ setTimeout(async () => {
       else { failed++; console.log('  ❌ ' + label); }
     }
 
-    win.setLanguageMode('asm');
-    await win.loadExample('fib');
-    win.assembleOnly();
-    win.setDisasmViewMode('word');
+    win.rvsimTest.setLanguageMode('asm');
+    await win.rvsimTest.loadExample('fib');
+    win.rvsimTest.assembleOnly();
+    win.rvsimTest.setDisasmViewMode('word');
 
     const showHex = doc.getElementById('showHex');
     const showBin = doc.getElementById('showBinary');
@@ -76,50 +79,50 @@ setTimeout(async () => {
 
     // --- 1. Word mode ---
     console.log('\n[1] Word mode (default): one whole 8-digit little-endian word');
-    win.setDisasmViewMode('word');
-    showHex.checked = true; showBin.checked = false; win.updateDisassembly();
+    win.rvsimTest.setDisasmViewMode('word');
+    showHex.checked = true; showBin.checked = false; win.rvsimTest.updateDisassembly();
     check('Hint = "LSB to the right" in word mode', hint.textContent === 'LSB to the right');
     check('Hex word mode = whole 8-digit hex word', /^[0-9a-f]{8}$/.test(row0Text()));
     check('Hex word mode has no spaces inside the word', !row0Text().includes(' '));
 
-    showHex.checked = false; showBin.checked = true; win.updateDisassembly();
+    showHex.checked = false; showBin.checked = true; win.rvsimTest.updateDisassembly();
     check('Binary word mode = 32 binary digits', /^[01]{32}$/.test(row0Text().replace(/_/g, '')));
     check('Binary word mode separates bytes with underscores', row0Text().split('_').length === 4);
     check('Each binary byte group is exactly 8 digits', row0Text().split('_').every(g => g.length === 8));
     // Verify the numeric value is preserved (little-endian: LSB on the right).
     const binVal = parseInt(row0Text().replace(/_/g, ''), 2);
-    const mc = win.program.machineCode && win.program.machineCode[0] && win.program.machineCode[0].bytes;
+    const mc = win.rvsimTest.program.machineCode && win.rvsimTest.program.machineCode[0] && win.rvsimTest.program.machineCode[0].bytes;
     const knownVal = (mc && ((mc[3] << 24) | (mc[2] << 16) | (mc[1] << 8) | mc[0]) >>> 0);
     check('Binary word value equals the little-endian word value', knownVal !== undefined && binVal === knownVal);
 
     // --- 2. Byte mode ---
     console.log('\n[2] Byte mode: separate bytes, space-separated, LSB on the left');
-    win.setDisasmViewMode('bytes');
-    showHex.checked = true; showBin.checked = false; win.updateDisassembly();
+    win.rvsimTest.setDisasmViewMode('bytes');
+    showHex.checked = true; showBin.checked = false; win.rvsimTest.updateDisassembly();
     check('Hint = "LSB to the left" in byte mode', hint.textContent === 'LSB to the left');
     check('Hex byte mode = 2-digit hex bytes separated by spaces', /^([0-9a-f]{2} ){3}[0-9a-f]{2}$/.test(row0Text()));
 
-    showHex.checked = false; showBin.checked = true; win.updateDisassembly();
+    showHex.checked = false; showBin.checked = true; win.rvsimTest.updateDisassembly();
     check('Binary byte mode = 8-digit bytes separated by spaces', /^([01]{8} ){3}[01]{8}$/.test(row0Text()));
     check('Binary byte groups stay intact (no mid-byte wrap)', row0Text().split(' ').every(g => g.length === 8));
 
     // --- 3. Hex + Binary together ---
     console.log('\n[3] Hex and Binary both enabled');
     showHex.checked = true; showBin.checked = true;
-    win.setDisasmViewMode('word'); win.updateDisassembly();
+    win.rvsimTest.setDisasmViewMode('word'); win.rvsimTest.updateDisassembly();
     const bothWord = row0Text();
     check('Word mode hex+bin = hex word + space + underscore binary', /^[0-9a-f]{8} [01]{8}_[01]{8}_[01]{8}_[01]{8}$/.test(bothWord));
-    win.setDisasmViewMode('bytes'); win.updateDisassembly();
+    win.rvsimTest.setDisasmViewMode('bytes'); win.rvsimTest.updateDisassembly();
     const bothByte = row0Text();
     check('Byte mode hex+bin = hex bytes + space + spaced binary bytes', /^([0-9a-f]{2} ){3}[0-9a-f]{2} ([01]{8} ){3}[01]{8}$/.test(bothByte));
 
 
     // --- 4. Toggle buttons stay in sync with the mode ---
     console.log('\n[4] Toolbar Byte/Word buttons reflect the active mode');
-    win.setDisasmViewMode('bytes');
+    win.rvsimTest.setDisasmViewMode('bytes');
     check('Byte button active after setDisasmViewMode(bytes)', doc.getElementById('disasmViewModeBytes').classList.contains('active'));
     check('Word button inactive after bytes', !doc.getElementById('disasmViewModeWord').classList.contains('active'));
-    win.setDisasmViewMode('word');
+    win.rvsimTest.setDisasmViewMode('word');
     check('Word button active after setDisasmViewMode(word)', doc.getElementById('disasmViewModeWord').classList.contains('active'));
     check('Byte button inactive after word', !doc.getElementById('disasmViewModeBytes').classList.contains('active'));
 

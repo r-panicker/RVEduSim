@@ -1,9 +1,12 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 /*
  * The HDL suites simulate a processor's RTL and edit some of its modules
  * (ALU.v, ProgramCounter.v, RegFile.v, ...) to test how the page reacts.
  * They take it from the folder named by RVSIM_CORE_DIR, or from ../RV beside
  * this folder when there is one. The folder holds RV.v, its modules and
- * Wrapper.v, laid out as the Nexys 4 template project lays them out.
+ * Wrapper.v, laid out as in the CG3207 reference RTL template project.
  *
  * coreDir(suite) returns that folder, or ends the suite as skipped.
  * findCoreDir() returns it, or null.

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
+import { hdlHost } from './host';
 // ================================================================
 // Seeking - the trace IS the stepping mechanism
 // ================================================================
@@ -6,20 +10,14 @@
 // through the recording. That makes stepping instant and, unlike a real
 // simulator, makes stepping BACKWARDS possible.
 
-import { hdlActivity, hdlBuild, hdlRec, type HdlTrace } from './state';
-import { HDL_NONE } from './trace';
 import { getMemByte, setMemByte } from '../machine/memory';
 import { oledBlankPage, oledNotePixelWrite, oledPanelCol, oledPresent } from '../machine/oled';
 import { capturePeriphState, restorePeriphState } from '../machine/peripherals';
 import { loadProgram } from '../machine/reset';
 import { board, cpu, layout, oled, program, run, uart } from '../machine/state';
-import { updateDisassembly, updateMachineCode } from '../ui/disassembly';
-import { highlightCurrentLine, sourceLineForPc, updateStats } from '../ui/execution';
-import { updateMemoryView } from '../ui/memory-register-views';
-import { updateRegisters } from '../ui/panels';
-import { renderUartTerminal, updateOledCanvas, updatePeripherals } from '../ui/peripherals';
-import { updateToolbarButtonStates } from '../ui/run-control';
-import { updateWaveView } from '../ui/waveform';
+import { hdlActivity, hdlBuild, hdlRec, type HdlTrace } from './state';
+import { HDL_NONE } from './trace';
+
 export function hdlResetPeripheralState() {
   board.leds = 0;
   board.sevseg = '00000000';
@@ -179,6 +177,10 @@ export function hdlPreShown() {
 // light: only what a running simulation shows (peripherals, stats, the
 // waveform), not the line, registers and memory, which catch up when it stops.
 export function hdlSeek(idx: number, forward?: boolean | undefined, light?: boolean | undefined) {
+  return hdlHost.batchViews(() => hdlSeekNow(idx, forward, light));
+}
+
+function hdlSeekNow(idx: number, forward?: boolean, light?: boolean) {
   if (!hdlRec.trace) return;
   const steps = hdlRec.trace.steps;
   idx = Math.max(0, Math.min(idx, steps.length));
@@ -235,7 +237,7 @@ export function hdlSeek(idx: number, forward?: boolean | undefined, light?: bool
      : (steps.length ? steps[steps.length - 1].pc : layout.baseAddress));
   cpu.instructionCount = (hdlRec.trace.offset || 0) + idx;
   cpu.totalCycles = hdlCurrentCycle();
-  run.currentLine = sourceLineForPc(cpu.pc);
+  run.currentLine = hdlHost.sourceLineForPc(cpu.pc);
 
   // Rebuild both sides of the receive path from the recording: what has
   // arrived by this cycle, minus what the program has already taken. The
@@ -249,18 +251,17 @@ export function hdlSeek(idx: number, forward?: boolean | undefined, light?: bool
   uart.pending = arrived.slice(1).map(e => e.byte & 0xFF);
 
   if (!light) {
-    highlightCurrentLine();
-    updateRegisters();
-    updateMemoryView();
-    updateMachineCode();
-    updateDisassembly();
+    hdlHost.highlightCurrentLine();
+    hdlHost.updateRegisters();
+    hdlHost.updateMemoryView();
+    hdlHost.updateDisassembly();
   }
-  updateStats();
-  renderUartTerminal();
-  updatePeripherals();
-  if (typeof updateOledCanvas === 'function') updateOledCanvas();
-  if (!light) updateToolbarButtonStates();
+  hdlHost.updateStats();
+  hdlHost.renderUartTerminal();
+  hdlHost.updatePeripherals();
+  hdlHost.updateOledCanvas();
+  if (!light) hdlHost.updateToolbarButtonStates();
   // Every Step, Back, Run and Resume lands here, so this one call is what
   // keeps the waveform cursor in lockstep with the rest of the UI.
-  updateWaveView();
+  hdlHost.updateWaveView();
 }

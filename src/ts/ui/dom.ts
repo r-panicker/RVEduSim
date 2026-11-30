@@ -1,10 +1,16 @@
-// Looking up the page's elements by id. These elements are in index.html and
-// are there from load on, so the lookup is typed as present, and the type
-// argument says what kind of element it is. Elements created later are
-// looked up with document.getElementById, which can return null.
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
 
-export function byId<T extends Element = HTMLElement>(id: string): T {
-  return document.getElementById(id) as unknown as T;
+// Optional elements may be absent while a conditional panel is unmounted.
+export function byId<T extends Element = HTMLElement>(id: string): T | null {
+  return document.getElementById(id) as T | null;
+}
+
+// Required controls must be mounted by the caller before this lookup.
+export function requiredById<T extends Element = HTMLElement>(id: string): T {
+  const element = byId<T>(id);
+  if (!element) throw new Error(`Required UI element #${id} is not mounted`);
+  return element;
 }
 
 // The element an event happened on, or null when it was not an element

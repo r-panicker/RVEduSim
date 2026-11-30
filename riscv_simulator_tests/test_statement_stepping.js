@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // test_statement_stepping.js
 // Verification of Statement Stepping Mode in both C and ASM modes
 
@@ -18,10 +21,9 @@ const dom = new JSDOM(htmlContent, {
   resources: 'usable',
   url: 'http://localhost:8080/index.html',
   beforeParse(window) {
-    window.__CM6_DISABLE_CDN = true; // prevent the loader from fetching the CDN bundle (jsdom layout limitations); tests pre-inject the local bundle
-    // Pre-inject CodeMirror 6 so the app can boot even when the CDN is
-    // unreachable. jsdom cannot run the ESM CDN bundles, and the local
-    // fallback file cannot be fetched without a server, so load it directly.
+    window.__RVSIM_EXTERNAL_CM6 = true; // The fixture supplies the local CodeMirror bundle.
+    // Inject CodeMirror after the document exists; the fixture supplies
+    // the local bundle instead of fetching an external script.
     window.addEventListener('DOMContentLoaded', () => {
       try { window.eval(CM6_BUNDLE_SOURCE); } catch (e) { console.error('CM6 inject failed:', e.message); }
     });
@@ -60,54 +62,54 @@ setTimeout(async () => {
     console.log('✅ Settings Modal Statement Stepping toggle element verified');
 
     // 2. Test in C Mode (e.g. Fibonacci or Circle)
-    win.setLanguageMode('c');
-    await win.loadExample('fibonacci_c');
-    await win.assembleOnly();
+    win.rvsimTest.setLanguageMode('c');
+    await win.rvsimTest.loadExample('fibonacci_c');
+    await win.rvsimTest.assembleOnly();
 
-    console.log(`\n[C Mode] Assembled Fibonacci example: ${win.program.machineCode.length} instructions`);
+    console.log(`\n[C Mode] Assembled Fibonacci example: ${win.rvsimTest.program.machineCode.length} instructions`);
     
     // With Statement Stepping disabled:
-    win.run.statementStepping = false;
-    const initialPc = win.cpu.pc;
-    win.stepOnce();
-    const history = win.getExecHistory();
+    win.rvsimTest.run.statementStepping = false;
+    const initialPc = win.rvsimTest.cpu.pc;
+    win.rvsimTest.stepOnce();
+    const history = win.rvsimTest.getExecHistory();
     const instrsStep1 = history[history.length - 1].instr;
-    console.log(`Single Instruction Stepping: Executed ${instrsStep1} instruction (PC: 0x${win.cpu.pc.toString(16)})`);
+    console.log(`Single Instruction Stepping: Executed ${instrsStep1} instruction (PC: 0x${win.rvsimTest.cpu.pc.toString(16)})`);
     if (instrsStep1 !== 1) throw new Error(`Expected 1 instruction per step when disabled, got ${instrsStep1}`);
 
     // Reset and enable Statement Stepping:
-    win.resetAll();
-    win.run.statementStepping = true;
-    const initialLine = win.getCurrentExecLine();
-    console.log(`Starting Statement Stepping at Source Line: ${initialLine}, PC: 0x${win.cpu.pc.toString(16)}`);
+    win.rvsimTest.resetAll();
+    win.rvsimTest.run.statementStepping = true;
+    const initialLine = win.rvsimTest.getCurrentExecLine();
+    console.log(`Starting Statement Stepping at Source Line: ${initialLine}, PC: 0x${win.rvsimTest.cpu.pc.toString(16)}`);
     
-    win.stepOnce();
+    win.rvsimTest.stepOnce();
     const lastHistory = history[history.length - 1];
-    const newExecLine = win.getCurrentExecLine();
-    console.log(`Statement Step executed ${lastHistory.instr} instructions in 1 step! New Line: ${newExecLine}, PC: 0x${win.cpu.pc.toString(16)}`);
+    const newExecLine = win.rvsimTest.getCurrentExecLine();
+    console.log(`Statement Step executed ${lastHistory.instr} instructions in 1 step! New Line: ${newExecLine}, PC: 0x${win.rvsimTest.cpu.pc.toString(16)}`);
     
     if (lastHistory.instr < 1) {
       throw new Error(`Statement step executed 0 instructions!`);
     }
 
     // Step Back
-    const pcBeforeStepBack = win.cpu.pc;
-    win.stepBack();
-    console.log(`After Step Back: Reverted to PC: 0x${win.cpu.pc.toString(16)}`);
-    if (win.cpu.pc !== 0x400000) {
-      throw new Error(`Expected PC to revert to 0x400000, got 0x${win.cpu.pc.toString(16)}`);
+    const pcBeforeStepBack = win.rvsimTest.cpu.pc;
+    win.rvsimTest.stepBack();
+    console.log(`After Step Back: Reverted to PC: 0x${win.rvsimTest.cpu.pc.toString(16)}`);
+    if (win.rvsimTest.cpu.pc !== 0x400000) {
+      throw new Error(`Expected PC to revert to 0x400000, got 0x${win.rvsimTest.cpu.pc.toString(16)}`);
     }
     console.log('✅ Step Back flawlessly reversed the multi-instruction statement step!');
 
     // 3. Test in ASM Mode
-    win.setLanguageMode('asm');
-    await win.loadExample('fib');
-    win.assembleOnly();
-    console.log(`\n[ASM Mode] Assembled Fibonacci example: ${win.program.machineCode.length} instructions`);
+    win.rvsimTest.setLanguageMode('asm');
+    await win.rvsimTest.loadExample('fib');
+    win.rvsimTest.assembleOnly();
+    console.log(`\n[ASM Mode] Assembled Fibonacci example: ${win.rvsimTest.program.machineCode.length} instructions`);
 
-    win.run.statementStepping = true;
-    win.stepOnce();
-    const asmHistory = win.getExecHistory();
+    win.rvsimTest.run.statementStepping = true;
+    win.rvsimTest.stepOnce();
+    const asmHistory = win.rvsimTest.getExecHistory();
     console.log(`ASM Mode with Statement Stepping: Step executed ${asmHistory[asmHistory.length - 1].instr} instructions`);
     
     console.log('\n===========================================================');

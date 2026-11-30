@@ -1,10 +1,13 @@
+// SPDX-FileCopyrightText: Rajesh Panicker
+// SPDX-License-Identifier: CC-BY-NC-SA-4.0
+
 // The two-pass assembler, operand-count checks and the instruction
 // encoder, plus the helpers that render the Native instruction column.
 
-import { checkPseudoArity, INSTRUCTIONS, PSEUDO_INSTRUCTIONS, REG_NAMES } from '../isa/instructions';
 import type { InstrDef } from '../isa/instructions';
+import { checkPseudoArity, INSTRUCTIONS, PSEUDO_INSTRUCTIONS, REG_NAMES } from '../isa/instructions';
 import { layout, program, type MachineLine } from '../machine/state';
-import { badRegOperand, parseFReg, parseImm, parseMemOp, parseReg, sext } from './operands';
+import { badRegOperand, parseFReg, parseImm, parseMemOp, parseReg } from './operands';
 
 // An immediate as the encoding holds it, for the Native column's popover.
 export interface ImmInfo {
@@ -697,8 +700,8 @@ export function assemble(source: string, startAddr?: number, options: AssembleOp
   asmAlignmentSink = null;
 
   // `ecall` works here because the simulator implements the RARS syscall
-  // services. A processor on the board does not: it has no trap support
-  // and there is no OS or ISR behind it. Say so once per
+  // services. The reference RTL does not implement those services; hardware
+  // needs processor trap support and runtime software. Say so once per
   // assemble, in assembly mode only - every compiled C program ends with
   // the CRT0 shim's exit ecall, which is ours, not the student's.
   if (!fromC) {
@@ -706,10 +709,10 @@ export function assemble(source: string, startAddr?: number, options: AssembleOp
       String(o.native || o.text || '').trim())).length;
     if (ecalls) {
       report(`ℹ️ This program uses ecall (${ecalls} site${ecalls === 1 ? '' : 's'}). ` +
-          `The simulator implements the RARS syscall services, but a processor on ` +
-          `the board does not: it needs trap support in your processor and an OS or ` +
-          `ISR to service the trap, and the Wrapper provides neither. Programs meant ` +
-          `for the board should use the MMIO peripherals instead.`, 'info');
+          `The simulator implements the RARS syscall services; the reference RTL ` +
+          `does not. Hardware needs processor trap support and runtime software ` +
+          `to service the trap. Programs for the reference RTL should use the ` +
+          `MMIO peripherals instead.`, 'info');
     }
   }
 
@@ -873,8 +876,7 @@ const INSTRUCTION_SHAPES: Record<string, string> = {
 };
 
 // The rm field. dyn reads frm, which is never written here and so stays
-// rne; that is also the only mode the arithmetic uses (the conversions to
-// integer honour all of them).
+// rne. Arithmetic and conversions honour all five static rounding modes.
 const FP_ROUNDING_MODES: Record<string, number> = { rne: 0, rtz: 1, rdn: 2, rup: 3, rmm: 4, dyn: 7 };
 
 // Which instructions carry rm, and what GNU as encodes when the source
