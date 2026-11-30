@@ -8,7 +8,7 @@ members = ["native", "app"]
 resolver = "2"
 
 [workspace.package]
-version = "2026.1130.1747"
+version = "2026.1130.1954"
 edition = "2021"
 license = "CC-BY-NC-SA-4.0"
 

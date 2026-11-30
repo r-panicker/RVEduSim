@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "RVEduSim",
-  "version": "2026.1130.1747",
+  "version": "2026.1130.1954",
   "identifier": "io.github.r-panicker.rvedusim",
   "build": {
     "frontendDist": "../web",
