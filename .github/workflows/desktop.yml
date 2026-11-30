@@ -185,8 +185,13 @@ jobs:
           fi
           npx tauri build --config "$config"
 
-      # The built app itself, driven through WebDriver. macOS has no WebDriver
-      # for its webview.
+      # The installers above contain the production page. WebDriver needs a
+      # separate test-enabled executable; rebuilding it leaves the packaged
+      # installers intact. macOS has no WebDriver for its webview.
+      - name: Build test-enabled app
+        if: runner.os != 'macOS'
+        run: npm run desktop:build:test
+
       - name: tauri-driver
         if: runner.os != 'macOS'
         run: cargo install tauri-driver --locked
