@@ -49,7 +49,7 @@ export interface LocalSource {
   reading: Promise<boolean> | null;
 }
 
-export const DEFAULT_WEB_EXAMPLES = 'https://r-panicker.github.io/RVEduSim/examples/';
+export const DEFAULT_WEB_EXAMPLES = 'https://nus-cg3207.github.io/RVEduSim/examples/';
 export const LECTURE_EXAMPLES = 'https://github.com/NUS-CG3207/nus-cg3207.github.io/tree/main/docs/miscellaneous/LectureExamples';
 export const DEFAULT_WEB_SOURCES = ['', LECTURE_EXAMPLES];
 const EXAMPLE_FILE_RE = /\.(asm|s|c)$/i;

@@ -1,7 +1,7 @@
 # RVEduSim User Guide
 
 <p align="center">
-  <a href="https://r-panicker.github.io/RVEduSim/" target="_blank" rel="noopener">
+  <a href="https://nus-cg3207.github.io/RVEduSim/" target="_blank" rel="noopener">
     <img alt="Start the Simulator" src="https://img.shields.io/badge/▶%20Start%20the%20Simulator-2ea44f?style=for-the-badge">
   </a>
 </p>
@@ -63,7 +63,7 @@ Settings returns all of them to the defaults.
   [CG3207 lecture examples](https://github.com/NUS-CG3207/nus-cg3207.github.io/tree/main/docs/miscellaneous/LectureExamples)
   by default. You can add more GitHub folders
   (`https://github.com/<owner>/<repo>/tree/<branch>/<folder>`) laid out like
-  [the simulator's own](https://github.com/r-panicker/RVEduSim/tree/main/examples):
+  [the simulator's own](https://github.com/NUS-CG3207/RVEduSim/tree/main/examples):
   `index.txt`, `asm/` and `c/`. Folders on your computer can be added as well. They need no
   `index.txt`: without one, every `.asm`, `.s` and `.c` file in it is listed, and selecting one
   leaves the Linker sizes as they are. Examples are read afresh each time, so edits show up
@@ -272,7 +272,7 @@ compilation error.
 ## 6. The desktop app
 
 RVEduSim is also a desktop app for Linux, Windows and macOS (Apple silicon), downloaded from the
-[Releases page](https://github.com/r-panicker/RVEduSim/releases/latest). It looks and behaves
+[Releases page](https://github.com/NUS-CG3207/RVEduSim/releases/latest). It looks and behaves
 like the page, with these differences:
 
 - The example programs other than DIP to LED are read from the RVEduSim website, so they

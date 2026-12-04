@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Rajesh Panicker
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0
 
-// Loads window.CM6 from a local bundle, with jsDelivr as the final fallback.
+// Loads window.CM6 from a local bundle, with the public site as the final fallback.
 // One self-contained bundle keeps a single instance of each CodeMirror/Lezer
 // package: mixing instances makes EditorState reject otherwise valid extensions.
 // An injected window.CM6 skips loading; application boot waits for it to exist.
@@ -15,12 +15,12 @@ export function onCm6LoaderLoad() {
     if (window.__RVSIM_EXTERNAL_CM6) return;
 
     // The copy vendored next to the page first: it is already on the way
-    // (see the preload in index.html's <head>), and it works from file:// too. jsDelivr
-    // serves this repository only while it is public, so it comes last.
+    // (see the preload in index.html's <head>), and it works from file:// too.
+    // The published site's copy is the final fallback.
     // See vendor/README.md.
     var SOURCES = ['vendor/codemirror/cm6_bundle.min.js',
                    'riscv_simulator_tests/cm6_bundle.min.js',
-                   'https://cdn.jsdelivr.net/gh/r-panicker/RVEduSim@main/vendor/codemirror/cm6_bundle.min.js'];
+                   'https://nus-cg3207.github.io/RVEduSim/vendor/codemirror/cm6_bundle.min.js'];
 
     function load(i: number) {
       if (i >= SOURCES.length) {

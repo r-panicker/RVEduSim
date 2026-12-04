@@ -23,8 +23,8 @@
         <a href="https://nus-cg3207.github.io/" target="_blank" rel="noopener noreferrer">CG3207</a>
         at the National University of Singapore.</p>
       <p class="credits-links">
-        <a href="https://github.com/r-panicker/RVEduSim" target="_blank" rel="noopener noreferrer">Source code</a>
-        <a href="https://github.com/r-panicker/RVEduSim/releases/latest" target="_blank" rel="noopener noreferrer">Desktop downloads</a>
+        <a href="https://github.com/NUS-CG3207/RVEduSim" target="_blank" rel="noopener noreferrer">Source code</a>
+        <a href="https://github.com/NUS-CG3207/RVEduSim/releases/latest" target="_blank" rel="noopener noreferrer">Desktop downloads</a>
       </p>
       <ul class="credits-list">
         <li><strong>Teaching reference and inspiration:</strong> Sarah L. Harris and David Money Harris,
@@ -60,9 +60,9 @@
           for the <code>ecall</code> service conventions.</li>
       </ul>
       <p>RVEduSim is released under the
-        <a href="https://github.com/r-panicker/RVEduSim/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0 licence</a>.
+        <a href="https://github.com/NUS-CG3207/RVEduSim/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0 licence</a>.
         Dependencies retain their own licences; see the
-        <a href="https://github.com/r-panicker/RVEduSim/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">third-party notices</a>.</p>
+        <a href="https://github.com/NUS-CG3207/RVEduSim/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">third-party notices</a>.</p>
       <p>Feedback and bug reports: rajesh&lt;at&gt;nus.edu.sg.</p>
       <p class="visit-count" id="visitCount" hidden={!m.visits}>{m.visits}</p>
     </div>

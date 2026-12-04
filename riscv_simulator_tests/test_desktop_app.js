@@ -118,13 +118,13 @@ async function launch(userData) {
     check('Node is not reachable from the page', await page.eval(() => typeof require === 'undefined' && typeof process === 'undefined'));
     if (process.platform === 'linux') {
       await page.eval(() => {
-        document.querySelector('a[href="https://github.com/r-panicker/RVEduSim"]').click();
+        document.querySelector('a[href="https://github.com/NUS-CG3207/RVEduSim"]').click();
         window.open('https://example.org/open');
         setTimeout(() => { location.href = 'https://example.org/navigate'; }, 0);
       });
       const urls = () => fs.existsSync(opened) ? fs.readFileSync(opened, 'utf8').trim().split('\n').sort() : [];
       for (let i = 0; i < 50 && urls().length < 3; i++) await sleep(100);
-      const want = ['https://example.org/navigate', 'https://example.org/open', 'https://github.com/r-panicker/RVEduSim'];
+      const want = ['https://example.org/navigate', 'https://example.org/open', 'https://github.com/NUS-CG3207/RVEduSim'];
       check('Links to the web open in the browser (' + urls().join(', ') + ')', JSON.stringify(urls()) === JSON.stringify(want));
       check('The app stays on its page', /^tauri:\/\/localhost/.test(await page.eval(() => location.href)));
     }

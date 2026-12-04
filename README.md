@@ -8,11 +8,11 @@
 Write RISC-V assembly or C, watch it run on a single-cycle, multi-cycle or pipelined model, then run the same program on your own Verilog processor, with simulated peripherals matching Nexys 4 / Nexys A7 boards.
 Runs in the browser with nothing to install, or as a desktop app on Windows, macOS (Apple silicon) and Linux with fast native Verilog simulation.
 
-[![Pages](https://github.com/r-panicker/RVEduSim/actions/workflows/pages.yml/badge.svg)](https://github.com/r-panicker/RVEduSim/actions/workflows/pages.yml)
-[![Desktop app](https://github.com/r-panicker/RVEduSim/actions/workflows/desktop.yml/badge.svg)](https://github.com/r-panicker/RVEduSim/actions/workflows/desktop.yml)
-[![Latest release](https://img.shields.io/github/v/release/r-panicker/RVEduSim)](https://github.com/r-panicker/RVEduSim/releases)
+[![Pages](https://github.com/NUS-CG3207/RVEduSim/actions/workflows/pages.yml/badge.svg)](https://github.com/NUS-CG3207/RVEduSim/actions/workflows/pages.yml)
+[![Desktop app](https://github.com/NUS-CG3207/RVEduSim/actions/workflows/desktop.yml/badge.svg)](https://github.com/NUS-CG3207/RVEduSim/actions/workflows/desktop.yml)
+[![Latest release](https://img.shields.io/github/v/release/NUS-CG3207/RVEduSim)](https://github.com/NUS-CG3207/RVEduSim/releases)
 
-**[Open in the browser](https://r-panicker.github.io/RVEduSim/)** · [Download the desktop app](https://github.com/r-panicker/RVEduSim/releases/latest) · [User guide](riscv_simulator.md) · [Specification](riscv_simulator_specs.md)
+**[Open in the browser](https://nus-cg3207.github.io/RVEduSim/)** · [Download the desktop app](https://github.com/NUS-CG3207/RVEduSim/releases/latest) · [User guide](riscv_simulator.md) · [Specification](riscv_simulator_specs.md)
 
 <img src="docs/images/pipeline.png" alt="The 5-stage pipeline stepping through a program, with its datapath drawn below the editor: each stage's instruction, the instruction fields, and forwarding paths highlighted" width="900">
 
@@ -40,7 +40,7 @@ Run at maximum speed or use real-time pacing at a chosen clock frequency.
 ## Get it
 
 ### Desktop app
-Download the installer for your OS from [Releases](https://github.com/r-panicker/RVEduSim/releases). The builds are not signed by a verified publisher yet, so the first launch needs an extra step.
+Download the installer for your OS from [Releases](https://github.com/NUS-CG3207/RVEduSim/releases). The builds are not signed by a verified publisher yet, so the first launch needs an extra step.
 
 #### Windows
 
@@ -78,7 +78,7 @@ chmod +x RVEduSim_*.AppImage
 Verilator compiles your design to C++, so it needs a C++ compiler: `g++` on Linux, the Xcode command line tools on macOS. Where there is none, the app downloads one (Zig) the first time.
 
 ### Browser
-Nothing to install: **https://r-panicker.github.io/RVEduSim/** always runs the latest code on `main`. To run a copy yourself, build the page from `src/` (Node.js 20 or later) and serve `dist/`:
+Nothing to install: **https://nus-cg3207.github.io/RVEduSim/** always runs the latest code on `main`. To run a copy yourself, build the page from `src/` (Node.js 20 or later) and serve `dist/`:
 
 ```bash
 npm install && npm run build

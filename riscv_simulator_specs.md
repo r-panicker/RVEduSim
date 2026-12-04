@@ -11,7 +11,7 @@
 | [`vendor/`](vendor/README.md) | Local copies of the external engines: the CodeMirror 6 bundle, Icarus Verilog compiled to WebAssembly, and Yosys (`@yowasp/yosys`). |
 | [`desktop/`](desktop/README.md) | The desktop app: this page in a Tauri window, with Icarus Verilog and Verilator built natively for each platform. `native/` is the Rust engine behind `window.rvNative`, also reachable as `rvnative-bridge` (JSON lines), which the HDL suites drive; `app/` is the Tauri shell. See [§5.18](#518-the-desktop-app). |
 
-**Live:** <https://r-panicker.github.io/RVEduSim/>. Desktop installers: <https://github.com/r-panicker/RVEduSim/releases>. Vibe coded by Rajesh Panicker.
+**Live:** <https://nus-cg3207.github.io/RVEduSim/>. Desktop installers: <https://github.com/NUS-CG3207/RVEduSim/releases>. Vibe coded by Rajesh Panicker.
 
 The page is a RISC-V assembler, C compiler front-end, emulator and visual debugger, with an
 optional second engine that simulates a Verilog processor. Example programs other than DIP
@@ -276,7 +276,7 @@ that loads:
 
 1. `vendor/codemirror/cm6_bundle.min.js` (also preloaded from `<head>`)
 2. `riscv_simulator_tests/cm6_bundle.min.js`
-3. jsDelivr: `https://cdn.jsdelivr.net/gh/r-panicker/Visualisations@main/riscv_simulator_tests/cm6_bundle.min.js`
+3. Published site: `https://nus-cg3207.github.io/RVEduSim/vendor/codemirror/cm6_bundle.min.js`
 
 The bundle loads through a `<script>` tag, so the editor works over `file://` too. It
 contains one copy of every `@codemirror/*` and `@lezer/*` package. The packages cannot be
@@ -1316,7 +1316,7 @@ There are 13 examples, 7 in assembly and 6 in C. `dip_led` and `dip_led_c` are b
 **Sources.** The **Example** menu has one section (`<optgroup>`) per source, in the editor's language (`ui/example-sources.ts`, `updateExampleSelectorOptions()`):
 
 - *Built in*: DIP to LED, always present.
-- Web folders, each laid out as `examples/` is and read from its `index.txt` (`exampleSources.web`). By default there are two (`DEFAULT_WEB_SOURCES`): the site's own, headed *RVEduSim*, which is the page's `examples/` or, in the desktop app (which carries no example programs), `https://r-panicker.github.io/RVEduSim/examples/`; and the CG3207 lecture examples (`LECTURE_EXAMPLES`, `docs/miscellaneous/LectureExamples` in the course site's repository). **Settings → Examples** lists them, adds more and removes any. A `github.com` folder (`/tree/<branch>/<path>`, or a repository, read at `HEAD`) is read through `raw.githubusercontent.com` (`examplesBaseUrl()`), any other http(s) URL as the folder itself; one already listed, or text that is not a URL, is refused with the reason. A folder's section is headed with its last path part (the repository's name, or the host, without one); a repeated heading is numbered. Rows of the site's index whose keys are built in are left out; every other folder's keys are prefixed with its source id (`w1:<key>`), so two folders may use the same key.
+- Web folders, each laid out as `examples/` is and read from its `index.txt` (`exampleSources.web`). By default there are two (`DEFAULT_WEB_SOURCES`): the site's own, headed *RVEduSim*, which is the page's `examples/` or, in the desktop app (which carries no example programs), `https://nus-cg3207.github.io/RVEduSim/examples/`; and the CG3207 lecture examples (`LECTURE_EXAMPLES`, `docs/miscellaneous/LectureExamples` in the course site's repository). **Settings → Examples** lists them, adds more and removes any. A `github.com` folder (`/tree/<branch>/<path>`, or a repository, read at `HEAD`) is read through `raw.githubusercontent.com` (`examplesBaseUrl()`), any other http(s) URL as the folder itself; one already listed, or text that is not a URL, is refused with the reason. A folder's section is headed with its last path part (the repository's name, or the host, without one); a repeated heading is numbered. Rows of the site's index whose keys are built in are left out; every other folder's keys are prefixed with its source id (`w1:<key>`), so two folders may use the same key.
 - Folders on this computer, added in the same tab, any number: through the desktop app (`pickFolder('examples')`, remembered in the list `examplesFolders` in its settings; `forgetFolder('examples', dir)` drops one), File System Access handles (IndexedDB `kv` / `examplesFolders`, a list), or `<input webkitdirectory>` copies, which are not remembered. With an `index.txt` a folder's rows are the menu; without one, every `.asm`, `.s` and `.c` file is listed by its path, with no memory depths. Keys are `<source id>:<key or path>`. A folder is read again when the window regains focus and before an example is loaded from it.
 
 Nothing is cached: an index and an example are fetched with `cache: 'no-cache'` when the page starts, when the source changes and when the example is selected. A source that cannot be read, or has nothing in the current language, shows one disabled entry saying why (`unavailable: HTTP 404`, `unavailable: offline`, `no C programs`), and Settings shows each source's state. The last entry, *Example sources…*, opens Settings → Examples. The list of web folders is a setting (§6); Reset Tab returns to the two defaults and forgets the folders on this computer.
